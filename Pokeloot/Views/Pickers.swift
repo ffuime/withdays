@@ -190,7 +190,7 @@ struct PokemonPicker: View {
         _ = revision
         let data = model.data
         if mode == 1 {
-            let rows = nestedRows(Storage.pokemonHistory.filter { data.pokemons[$0] != nil }, nest: false)
+            let rows = nestedRows(PokeStorage.pokemonHistory.filter { data.pokemons[$0] != nil }, nest: false)
             return rows.isEmpty ? [] : [Section(id: "", rows: rows)]
         }
         return [
@@ -277,7 +277,7 @@ struct PokemonPicker: View {
                             Button(role: .destructive) {
                                 Haptics.play(.medium)
                                 withAnimation {
-                                    Storage.forgetPokemon(row.name)
+                                    PokeStorage.forgetPokemon(row.name)
                                     revision += 1
                                 }
                             } label: {
@@ -305,7 +305,7 @@ struct PokemonPicker: View {
             .scrollDismissesKeyboard(.immediately)
             .overlay {
                 if list.isEmpty {
-                    EmptyResult(text: mode == 1 && Storage.pokemonHistory.isEmpty ? "履歴はまだありません" : "見つかりません")
+                    EmptyResult(text: mode == 1 && PokeStorage.pokemonHistory.isEmpty ? "履歴はまだありません" : "見つかりません")
                 }
             }
             .task {
@@ -335,7 +335,7 @@ struct PokemonPicker: View {
     private func select(_ name: String) {
         focused = false
         if let onSelect {
-            Storage.rememberPokemon(name)
+            PokeStorage.rememberPokemon(name)
             onSelect(name)
         } else {
             model.selectPokemon(role, name)
@@ -401,16 +401,16 @@ enum EntryKind {
 
     var history: [String] {
         switch self {
-        case .moves: return Storage.moveHistory
-        case .items: return Storage.itemHistory
+        case .moves: return PokeStorage.moveHistory
+        case .items: return PokeStorage.itemHistory
         case .abilities: return []
         }
     }
 
     func forget(_ name: String) {
         switch self {
-        case .moves: Storage.forgetMove(name)
-        case .items: Storage.forgetItem(name)
+        case .moves: PokeStorage.forgetMove(name)
+        case .items: PokeStorage.forgetItem(name)
         case .abilities: break
         }
     }
@@ -637,19 +637,19 @@ struct EntrySearchSheet: View {
     private func select(_ name: String) {
         focused = false
         if let onPick {
-            if kind == .items { Storage.rememberItem(name) }
+            if kind == .items { PokeStorage.rememberItem(name) }
             onPick(name)
             dismiss()
             return
         }
         switch kind {
         case .moves:
-            Storage.rememberMove(name)
+            PokeStorage.rememberMove(name)
             model.selectMove(name)
         case .abilities:
             model.selectAbility(role, name)
         case .items:
-            Storage.rememberItem(name)
+            PokeStorage.rememberItem(name)
             model.selectItem(role, name)
         }
         dismiss()

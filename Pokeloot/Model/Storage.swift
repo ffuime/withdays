@@ -55,7 +55,7 @@ struct UsageData: Codable, Equatable {
     var pokemons: [String: UsageEntry]
 }
 
-enum Storage {
+enum PokeStorage {
     private static let defaults = UserDefaults.standard
     static let adjustmentsKey = "pokefire-adjustments"
     static let pokemonHistoryKey = "pokefire-pokemon-history"
@@ -190,18 +190,18 @@ enum UsageLoader {
     static func load(season: String? = nil) async -> UsageData? {
         if let season {
             if let hit = seasonCache[season] { return hit }
-            if let cached = Storage.usage, cached.season == season, nowMillis - cached.fetchedAt < ttl { return cached }
+            if let cached = PokeStorage.usage, cached.season == season, nowMillis - cached.fetchedAt < ttl { return cached }
             if let fresh = try? await fetch(season: season) {
                 seasonCache[season] = fresh
                 return fresh
             }
             return nil
         }
-        let cached = Storage.usage
+        let cached = PokeStorage.usage
         if let cached, nowMillis - cached.fetchedAt < ttl { return cached }
         do {
             let fresh = try await fetch()
-            Storage.usage = fresh
+            PokeStorage.usage = fresh
             return fresh
         } catch {
             return cached

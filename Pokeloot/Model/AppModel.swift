@@ -73,7 +73,7 @@ final class AppModel {
     var season: String?
     var loadingSeason = false
     var toast: ToastMessage?
-    var history: [HistoryEntry] = Storage.history
+    var history: [HistoryEntry] = PokeStorage.history
     var isLoadingShare = false
 
     @ObservationIgnored private var shared: [String: SharedBuild] = [:]
@@ -98,7 +98,7 @@ final class AppModel {
         selectAbilityIfCandidate(.defender, "かたいツメ")
         selectMoveCore("げきりん")
         tabs = [newTab(.attack)]
-        if let session = Storage.session, let json = try? JSON.parse(session) {
+        if let session = PokeStorage.session, let json = try? JSON.parse(session) {
             historyMuted = true
             _ = applyShareData(json)
             historyMuted = false
@@ -539,7 +539,7 @@ final class AppModel {
                 tabs[index].defRanks = nil
             }
         }
-        let stored = Storage.adjustments[name] ?? [:]
+        let stored = PokeStorage.adjustments[name] ?? [:]
         for key in Rules.statKeys(role) {
             var value = side.ev(key)
             if key != .vsa {
@@ -584,7 +584,7 @@ final class AppModel {
             applyUsageDefaults(role, name)
         }
         applyPrimalWeather(role)
-        if remember { Storage.rememberPokemon(name) }
+        if remember { PokeStorage.rememberPokemon(name) }
         historyArmed = true
         Haptics.play(.light)
         scheduleCalc()
@@ -669,14 +669,14 @@ final class AppModel {
     private func saveAdjustments(_ role: Role) {
         let side = self.side(role)
         guard data.pokemons[side.name] != nil else { return }
-        var all = Storage.adjustments
+        var all = PokeStorage.adjustments
         var entry = all[side.name] ?? [:]
         for key in Rules.statKeys(role) where key != .vsa {
             let value = side.ev(key)
             entry[key.rawValue] = Adjustment(points: value.points, nature: value.nature)
         }
         all[side.name] = entry
-        Storage.adjustments = all
+        PokeStorage.adjustments = all
     }
 
     func setPoints(_ role: Role, _ key: StatKey, _ points: Int) {
@@ -1551,10 +1551,10 @@ final class AppModel {
 
     private func recordHistory() {
         guard var entry = historyEntry() else { return }
-        let list = Storage.history
+        let list = PokeStorage.history
         entry.pinned = list.first { $0.key == entry.key }?.pinned ?? false
-        Storage.history = [entry] + list.filter { $0.key != entry.key }
-        history = Storage.history
+        PokeStorage.history = [entry] + list.filter { $0.key != entry.key }
+        history = PokeStorage.history
     }
 
     private func scheduleSession() {
@@ -1562,7 +1562,7 @@ final class AppModel {
         sessionTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(600))
             guard !Task.isCancelled, let self else { return }
-            Storage.session = self.collectShare().serialized()
+            PokeStorage.session = self.collectShare().serialized()
         }
     }
 
@@ -1579,17 +1579,17 @@ final class AppModel {
     }
 
     func togglePin(_ entry: HistoryEntry) {
-        var list = Storage.history
+        var list = PokeStorage.history
         guard let index = list.firstIndex(where: { $0.key == entry.key }) else { return }
         list[index].pinned.toggle()
-        Storage.history = list
-        history = Storage.history
+        PokeStorage.history = list
+        history = PokeStorage.history
         Haptics.play(.light)
     }
 
     func deleteHistory(_ entry: HistoryEntry) {
-        Storage.history = Storage.history.filter { $0.key != entry.key }
-        history = Storage.history
+        PokeStorage.history = PokeStorage.history.filter { $0.key != entry.key }
+        history = PokeStorage.history
         Haptics.play(.medium)
     }
 

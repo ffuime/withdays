@@ -176,7 +176,7 @@ final class StatsModel {
 
     private func saveHistory() {
         let pinned = history.filter(\.pinned)
-        let rest = history.filter { !$0.pinned }.prefix(max(0, Storage.historyLimit - pinned.count))
+        let rest = history.filter { !$0.pinned }.prefix(max(0, PokeStorage.historyLimit - pinned.count))
         history = (pinned + rest).sorted { $0.time > $1.time }
         if let data = try? JSONEncoder().encode(history) {
             UserDefaults.standard.set(data, forKey: Self.historyKey)
