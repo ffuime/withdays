@@ -18,7 +18,6 @@ struct WithDaysService: Identifiable, Hashable {
         WithDaysService(mode: .mo, name: "Planner", summary: "収入と支出を記録して、お金の予定を立てる", icon: "ServiceIconPlanner"),
         WithDaysService(mode: .subs, name: "Subscribes", summary: "サブスクの支払いと更新日をまとめて管理", icon: "ServiceIconSubs"),
         WithDaysService(mode: .gallery, name: "Gallery", summary: "写真をアルバムで整理。ロックもできる", icon: "ServiceIconGallery"),
-        WithDaysService(mode: .gmail, name: "Gmail", summary: "Gmail のメールを読む（複数アカウント対応）", icon: "ServiceIconGmail"),
     ]
 }
 
@@ -83,15 +82,17 @@ extension EnvironmentValues {
 /// The top-left ‹ every service has (tooc's style): back to WithDays. Next to other buttons there,
 /// it is the first one in their pill.
 struct WithDaysBackButton: View {
-    var action: () -> Void
+    var action: () -> Void = {}
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: "chevron.left")
-                .font(.system(size: 15, weight: .semibold))
+        Button {
+            AppShell.shared.openSidebar()
+        } label: {
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Color.primary)
         }
-        .accessibilityLabel("WithDaysに戻る")
+        .accessibilityLabel("サイドバー")
     }
 }
 

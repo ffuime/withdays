@@ -92,10 +92,10 @@ struct SubsView: View {
         // リスト: ‹ and 過去の記録 share one pill; the other tabs have ‹ alone.
         ToolbarItem(placement: .topBarLeading) {
             SubsPillGroup(onCard: tab != .renewals, buttons: tab == .list ? [
-                SubsPillButton(symbol: "chevron.left", label: "WithDaysに戻る", action: onCalendar),
+                SubsPillButton(symbol: "line.3.horizontal", label: "サイドバー", action: onCalendar),
                 SubsPillButton(symbol: "backward", label: "過去の記録") { router.path.append(.history) },
             ] : [
-                SubsPillButton(symbol: "chevron.left", label: "WithDaysに戻る", action: onCalendar),
+                SubsPillButton(symbol: "line.3.horizontal", label: "サイドバー", action: onCalendar),
             ])
             .animation(.snappy, value: tab)
         }

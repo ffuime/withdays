@@ -375,7 +375,7 @@ struct ToocRootView: View {
                     .foregroundStyle(Color.primary)
             } else {
                 if let onCalendar {
-                    Button(action: onCalendar) { ToocBarIcon("chevron.left") }
+                    Button(action: onCalendar) { ToocBarIcon("line.3.horizontal") }
                         .accessibilityLabel("カレンダーに戻る")
                 }
                 if router.tab == .talk && !store.isOfficial { ToocTalkSortMenu() }

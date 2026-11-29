@@ -7,7 +7,7 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: "1.34.0"
+    MARKETING_VERSION: "1.35.0"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
   # Release is built for size: optimised for size, symbols stripped from the binaries (CI builds with
@@ -46,6 +46,8 @@ targets:
           - GoogleService-Info.plist
       # Keykie's settings, clipboard and dictionaries, shared with the keyboard through the App Group.
       - path: Keykie/Shared
+      # Pokéloot (PokéFire, PokéStats, PokéData, PokéBox): its code, images and game data.
+      - path: Pokeloot
       # Written by the build from the GOOGLE_SERVICE_INFO_PLIST secret; without it tooc has no server.
       - path: WithDays/GoogleService-Info.plist
         buildPhase: resources
@@ -74,7 +76,7 @@ targets:
         NSCameraUsageDescription: Notesで書類をスキャンし、toocで友だちのQRコードを読み取って写真を撮って送り、Galleryで写真を撮るために使います。
         NSFaceIDUsageDescription: Galleryのロックしたアルバムを開き、toocのパスコードロックを解除するために使います。
         NSAppleMusicUsageDescription: Goで再生中の曲を表示し、再生・一時停止・スキップ・シャッフルを操作するために使います。
-        NSPhotoLibraryAddUsageDescription: Slidesで書き出したスライドの画像や、toocで届いた写真、Galleryの写真を写真に保存するために使います。
+        NSPhotoLibraryAddUsageDescription: Slidesで書き出したスライドの画像や、toocで届いた写真、Galleryの写真、Pokélootのポケモンのカードを写真に保存するために使います。
         # Notes are kept in Documents and shown in the Files app.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
@@ -82,6 +84,14 @@ targets:
           - CFBundleURLName: com.ffuime.withdays
             CFBundleURLSchemes:
               - withdays
+              - pokefire
+        UIApplicationShortcutItems:
+          - UIApplicationShortcutItemType: com.ffuime.withdays.pokeloot
+            UIApplicationShortcutItemTitle: Pokéloot
+            UIApplicationShortcutItemIconSymbolName: flame
+          - UIApplicationShortcutItemType: me.ffui.pokefire.the1900
+            UIApplicationShortcutItemTitle: THE 1900
+            UIApplicationShortcutItemIconSymbolName: character.book.closed
     dependencies:
       - target: WithDaysWidget
       - target: SubsReport

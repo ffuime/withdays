@@ -269,7 +269,7 @@ struct GalleryGridScreen: View {
     private func toolbar(_ items: [GalleryItem]) -> some ToolbarContent {
         if let onCalendar {
             ToolbarItem(placement: .topBarLeading) {
-                GalleryPill(symbol: "chevron.left", action: onCalendar)
+                GalleryPill(symbol: "line.3.horizontal", action: onCalendar)
                     .accessibilityLabel("カレンダーに戻る")
             }
             .sharedBackgroundVisibility(.hidden)

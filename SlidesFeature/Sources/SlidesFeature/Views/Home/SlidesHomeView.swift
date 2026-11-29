@@ -98,12 +98,12 @@ struct SlidesRoot: View {
                     if let onClose {
                         ToolbarItem(placement: .topBarLeading) {
                             Button(action: onClose) {
-                                Image(systemName: "chevron.left")
-                                    .font(.system(size: 15, weight: .semibold))
+                                Image(systemName: "line.3.horizontal")
+                                    .font(.system(size: 16, weight: .semibold))
                                     .foregroundStyle(.primary)
                             }
                             .tint(.primary)
-                            .accessibilityLabel("WithDaysに戻る")
+                            .accessibilityLabel("サイドバー")
                         }
                     }
                 }

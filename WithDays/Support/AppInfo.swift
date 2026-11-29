@@ -23,6 +23,14 @@ enum AppInfo {
 
     /// Newest first. Add an entry here with each release.
     static let changelog: [Release] = [
+        Release(version: "1.35.0", date: "2026.11.29", notes: [
+            "Pokéloot（PokéFire・PokéStats・PokéData・PokéBox）を WithDays に統合。アイコンは Pokéloot のものに",
+            "どのサービスでも左上のボタンでサイドバーを開き、Pokéloot と WithDays のすべての画面を切り替えられるように。見出しのタップで一覧をたためる",
+            "画面の左端から右へスワイプでもサイドバーが開く（カレンダーでも、左端だけはサイドバー）",
+            "アイコンの長押しとショートカットAppから Pokéloot を直接開けるように",
+            "アプリを閉じて戻ったときは、何分たっていても開いていた画面のまま",
+            "Gmail を削除",
+        ]),
         Release(version: "1.34.0", date: "2026.11.28", notes: [
             "Keykie：WithDays に日本語キーボードを追加（12キーのフリック、azooKey の変換、Delete と ⌫ の行単位スワイプ、候補バーでのカーソル移動、クリップボード履歴と定型文、絵文字と検索、顔文字、スキンと背景画像、ユーザー辞書と流行語辞書）。設定 › キーボード › Keykie から追加・設定できます",
         ]),

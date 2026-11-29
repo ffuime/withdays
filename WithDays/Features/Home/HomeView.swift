@@ -7,7 +7,7 @@ enum HomeRoute: Hashable {
 }
 
 enum HomeMode: String {
-    case calendar, todo, go, mo, notes, slides, tooc, subs, gallery, holder, gmail
+    case calendar, todo, go, mo, notes, slides, tooc, subs, gallery, holder
 }
 
 struct HomeView: View {
@@ -16,9 +16,6 @@ struct HomeView: View {
     @Environment(ToastCenter.self) private var toasts
     /// Plain state (saved on change) so switching can animate; @AppStorage updates don't carry the animation.
     @State private var mode = UserDefaults.standard.string(forKey: SettingsKey.homeMode) ?? HomeMode.calendar.rawValue
-    @Environment(\.scenePhase) private var scenePhase
-    /// When the app last went to the background.
-    @State private var leftAt: Date?
 
     /// Pages are month offsets from the month the app launched in.
     private static let pageRange = -600...600
@@ -73,15 +70,13 @@ struct HomeView: View {
     /// Gallery and Holder are laid over everything too.
     private var isGallery: Bool { mode == HomeMode.gallery.rawValue }
     private var isHolder: Bool { mode == HomeMode.holder.rawValue }
-    /// Gmail is laid over everything like tooc.
-    private var isGmail: Bool { mode == HomeMode.gmail.rawValue }
     /// Gallery ⇄ Holder: a cross-fade, not Gallery sliding away.
     @State private var holderSwap = false
     private var galleryTransition: AnyTransition {
         holderSwap ? .opacity : .move(edge: .bottom).combined(with: .opacity)
     }
     /// Go, Planner and Notes bring their own bars; the calendar's toolbar and buttons stay out of them.
-    private var isOwnScreen: Bool { isGo || isMo || isNotes || isSlides || isTooc || isSubs || isGallery || isHolder || isGmail }
+    private var isOwnScreen: Bool { isGo || isMo || isNotes || isSlides || isTooc || isSubs || isGallery || isHolder }
 
     private var displayedMonth: Date {
         let id = page ?? 0
@@ -91,24 +86,24 @@ struct HomeView: View {
     /// The screen for the current mode; split out so the body type-checks in reasonable time.
     private var modeContent: some View {
         ZStack {
-            if isSlides || isTooc || isSubs || isGallery || isHolder || isGmail {
+            if isSlides || isTooc || isSubs || isGallery || isHolder {
                 Color(uiColor: .systemBackground)
             } else if isNotes {
                 NotesView {
-                    withAnimation(.snappy) { mode = HomeMode.calendar.rawValue }
+                    AppShell.shared.openSidebar()
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if isMo {
                 MoView {
-                    withAnimation(.snappy) { mode = HomeMode.calendar.rawValue }
+                    AppShell.shared.openSidebar()
                 }
                 .environment(\.backToWithDays, {
-                    withAnimation(.snappy) { mode = HomeMode.calendar.rawValue }
+                    AppShell.shared.openSidebar()
                 })
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if isGo {
                 GoView {
-                    withAnimation(.snappy) { mode = HomeMode.calendar.rawValue }
+                    AppShell.shared.openSidebar()
                 }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if isTodo {
@@ -132,28 +127,11 @@ struct HomeView: View {
         NavigationStack(path: $path) {
             modeContent
                 .animation(.snappy(duration: 0.35), value: mode)
-                .onChange(of: mode) { _, new in UserDefaults.standard.set(new, forKey: SettingsKey.homeMode) }
-                // Leaving the app for a minute or more closes whatever service is open: it comes back to the
-                // calendar. Back within the minute, it's as it was. (Closed for good meanwhile, it opens on the
-                // calendar.)
-                .onChange(of: scenePhase) { _, phase in
-                    switch phase {
-                    case .background:
-                        leftAt = .now
-                        UserDefaults.standard.set(HomeMode.calendar.rawValue, forKey: SettingsKey.homeMode)
-                    case .active:
-                        guard let left = leftAt else { return }
-                        leftAt = nil
-                        if Date.now.timeIntervalSince(left) < 60 || mode == HomeMode.calendar.rawValue {
-                            UserDefaults.standard.set(mode, forKey: SettingsKey.homeMode)
-                            return
-                        }
-                        holderSwap = false
-                        mode = HomeMode.calendar.rawValue
-                    default:
-                        break
-                    }
+                .onChange(of: mode) { _, new in
+                    UserDefaults.standard.set(new, forKey: SettingsKey.homeMode)
+                    AppShell.shared.withDaysMode = new
                 }
+                .onAppear { AppShell.shared.withDaysMode = mode }
                 .toolbar { toolbar }
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationDestination(for: HomeRoute.self) { route in
@@ -177,7 +155,7 @@ struct HomeView: View {
             .overlay {
                 if isSlides {
                     SlidesHomeView {
-                        withAnimation(.snappy) { mode = HomeMode.calendar.rawValue }
+                        AppShell.shared.openSidebar()
                     }
                     .background(Color(uiColor: .systemBackground))
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -187,7 +165,7 @@ struct HomeView: View {
             .overlay {
                 if isTooc {
                     ToocRootView {
-                        withAnimation(.snappy) { mode = HomeMode.calendar.rawValue }
+                        AppShell.shared.openSidebar()
                     }
                     .background(Color(uiColor: .systemBackground))
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -197,7 +175,7 @@ struct HomeView: View {
             .overlay {
                 if isSubs {
                     SubsView {
-                        withAnimation(.snappy) { mode = HomeMode.calendar.rawValue }
+                        AppShell.shared.openSidebar()
                     }
                     .background(Color(uiColor: .systemBackground))
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -205,20 +183,10 @@ struct HomeView: View {
             }
             .animation(.snappy(duration: 0.35), value: isSubs)
             .overlay {
-                if isGmail {
-                    GmailView {
-                        withAnimation(.snappy) { mode = HomeMode.calendar.rawValue }
-                    }
-                    .background(Color(uiColor: .systemBackground))
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-            }
-            .animation(.snappy(duration: 0.35), value: isGmail)
-            .overlay {
                 if isGallery {
                     GalleryView {
                         holderSwap = false
-                        withAnimation(.snappy) { mode = HomeMode.calendar.rawValue }
+                        AppShell.shared.openSidebar()
                     } onHolder: {
                         holderSwap = true
                         withAnimation(.easeInOut(duration: 0.45)) { mode = HomeMode.holder.rawValue }
@@ -375,11 +343,11 @@ struct HomeView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        // ToDo and Go: back to WithDays, top left. (Planner and Notes put it in their own bars.)
-        if isTodo || isGo {
+        // The calendar, ToDo and Go: the sidebar, top left. (Planner and Notes put it in their own bars.)
+        if isTodo || isGo || !isOwnScreen {
             ToolbarItem(placement: .topBarLeading) {
                 WithDaysBackButton {
-                    withAnimation(.snappy) { mode = HomeMode.calendar.rawValue }
+                    AppShell.shared.openSidebar()
                 }
             }
         }
@@ -548,7 +516,7 @@ struct HomeView: View {
     @ViewBuilder
     private var toastLayer: some View {
         // Mo shows the toast above its own tab bar.
-        if let toast = toasts.current, !isMo, !isNotes, !isSlides, !isTooc, !isSubs, !isGallery, !isHolder, !isGmail {
+        if let toast = toasts.current, !isMo, !isNotes, !isSlides, !isTooc, !isSubs, !isGallery, !isHolder {
             UndoToastView(toast: toast) { toasts.performUndo() }
                 .padding(.horizontal, isTodo ? 20 : 20 + 56 + 10)
                 .padding(.bottom, isTodo ? 20 + 56 + 12 : 20)
@@ -671,6 +639,8 @@ struct HomeView: View {
 
     /// Widget links: withdays://day/<date> focuses that day, withdays://todo opens ToDo.
     private func open(_ url: URL) {
+        // Pokéloot's links are the app's to handle.
+        if url.scheme == "pokefire" { return }
         // The phone number check (reCAPTCHA) comes back through a link of Firebase's own.
         if ToocServer.handle(url) { return }
         path.removeAll()

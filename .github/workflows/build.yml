@@ -2,7 +2,7 @@ name: Build IPA
 
 on:
   push:
-    branches: [main]
+    branches: [main, pokeloot-merge]
     tags: ["v*"]
     # The daily trending-words commit (trending.yml) needs no new IPA.
     paths-ignore:
@@ -152,6 +152,36 @@ jobs:
           zip -qry tooc.ipa Payload
           ls -l tooc.ipa
           du -sh Payload/tooc.app
+
+      # Off main: the build's result and the IPA go to their own branches, to read and install without Actions.
+      - name: Publish build log
+        if: always() && github.ref != 'refs/heads/main' && github.event_name == 'push'
+        run: |
+          mkdir -p /tmp/ci-log
+          if [ -f build.log ]; then
+            grep -E "error:|BUILD (SUCCEEDED|FAILED)" build.log | sort -u > /tmp/ci-log/errors.txt || true
+            tail -n 400 build.log > /tmp/ci-log/tail.txt
+          fi
+          echo "${{ github.sha }} ${{ job.status }}" > /tmp/ci-log/status.txt
+          cd /tmp/ci-log
+          git init -q
+          git checkout -q -b ci-log
+          git add .
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "build log ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" ci-log
+
+      - name: Publish IPA
+        if: github.ref != 'refs/heads/main' && github.event_name == 'push'
+        run: |
+          mkdir -p /tmp/ipa
+          cp WithDays.ipa /tmp/ipa/
+          echo "${{ github.sha }}" > /tmp/ipa/commit.txt
+          cd /tmp/ipa
+          git init -q
+          git checkout -q -b ipa
+          git add .
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "ipa ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" ipa
 
       - uses: actions/upload-artifact@v4
         if: env.BUILD_WITHDAYS == 'true'

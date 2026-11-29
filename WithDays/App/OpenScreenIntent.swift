@@ -3,7 +3,7 @@ import Foundation
 
 /// The apps inside WithDays, for the ショートカット app and Siri.
 enum WithDaysScreen: String, AppEnum {
-    case calendar, todo, tooc, slides, notes, go, planner, subscribes, gallery, holder, gmail
+    case calendar, todo, tooc, slides, notes, go, planner, subscribes, gallery, holder
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "アプリ"
 
@@ -18,7 +18,6 @@ enum WithDaysScreen: String, AppEnum {
         .subscribes: DisplayRepresentation(title: "Subscribes", image: .init(systemName: "creditcard")),
         .gallery: DisplayRepresentation(title: "Gallery", image: .init(systemName: "photo.on.rectangle")),
         .holder: DisplayRepresentation(title: "Holder", image: .init(systemName: "rectangle.portrait.on.rectangle.portrait")),
-        .gmail: DisplayRepresentation(title: "Gmail", image: .init(systemName: "envelope")),
     ]
 
     var mode: HomeMode {
@@ -33,14 +32,13 @@ enum WithDaysScreen: String, AppEnum {
         case .subscribes: .subs
         case .gallery: .gallery
         case .holder: .holder
-        case .gmail: .gmail
         }
     }
 }
 
 struct OpenScreenIntent: AppIntent {
     static let title: LocalizedStringResource = "WithDaysのアプリを開く"
-    static let description = IntentDescription("Calendar・ToDo・tooc・Slides・Notes・Go・Planner・Subscribes・Gallery・Holder・Gmail を直接開きます。")
+    static let description = IntentDescription("Calendar・ToDo・tooc・Slides・Notes・Go・Planner・Subscribes・Gallery・Holder を直接開きます。")
     static let openAppWhenRun: Bool = true
 
     @Parameter(title: "アプリ")
@@ -75,6 +73,18 @@ struct WithDaysShortcuts: AppShortcutsProvider {
             shortTitle: "アプリを開く",
             systemImageName: "square.grid.2x2"
         )
+        AppShortcut(
+            intent: OpenPokelootIntent(),
+            phrases: ["\(.applicationName)でPokélootを開く"],
+            shortTitle: "Pokéloot",
+            systemImageName: "flame"
+        )
+        AppShortcut(
+            intent: OpenThe1900Intent(),
+            phrases: ["\(.applicationName)でTHE 1900を開く"],
+            shortTitle: "THE 1900",
+            systemImageName: "character.book.closed"
+        )
     }
 }
 
@@ -84,6 +94,8 @@ enum HomeModeRequest {
     static let notification = Notification.Name("WithDaysOpenMode")
 
     static func open(_ mode: HomeMode) {
+        AppShell.shared.app = .withDays
+        AppShell.shared.withDaysMode = mode.rawValue
         UserDefaults.standard.set(mode.rawValue, forKey: SettingsKey.homeMode)
         NotificationCenter.default.post(name: notification, object: mode.rawValue)
     }

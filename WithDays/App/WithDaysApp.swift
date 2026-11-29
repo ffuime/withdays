@@ -21,6 +21,17 @@ final class WithDaysAppDelegate: NSObject, UIApplicationDelegate {
         return true
     }
 
+    func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        // Opened from a quick action (holding the icon): Pokéloot or THE 1900.
+        if let type = options.shortcutItem?.type {
+            MainActor.assumeIsolated { _ = ShellLaunch.handle(type) }
+        }
+        let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
+        configuration.delegateClass = WithDaysSceneDelegate.self
+        return configuration
+    }
+
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
         SlidesOrientation.supported
     }
@@ -62,11 +73,18 @@ struct WithDaysApp: App {
     @State private var go = GoStore()
     @State private var mo = MoStore()
     @State private var notes = NotesStore()
+    @State private var pokeloot = AppModel()
+    @State private var pokeStats = StatsModel()
+    @State private var pokeBox = BoxModel()
+    @State private var the1900 = The1900Launch.shared
     @AppStorage(SettingsKey.theme, store: AppGroup.defaults) private var theme = AppTheme.system.rawValue
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            AppShellView()
+                .environment(pokeloot)
+                .environment(pokeStats)
+                .environment(pokeBox)
                 .environment(store)
                 .environment(templates)
                 .environment(todos)
@@ -76,11 +94,30 @@ struct WithDaysApp: App {
                 .environment(notes)
                 .tint(.brand)
                 .preferredColorScheme((AppTheme(rawValue: theme) ?? .system).colorScheme)
+                .onAppear {
+                    AppSettings.applyAutoSleep(UserDefaults.standard.object(forKey: AppSettings.autoSleepKey) as? Bool ?? true)
+                }
+                // Pokéloot's links (pokefire://…): shared calculations and THE 1900.
+                .onOpenURL { url in
+                    guard url.scheme == "pokefire" else { return }
+                    AppShell.shared.app = .pokeloot
+                    if url.host == "the1900" {
+                        the1900.open = true
+                    } else {
+                        pokeloot.open(url)
+                    }
+                }
+                .fullScreenCover(isPresented: $the1900.open) {
+                    The1900View()
+                        .environment(pokeloot)
+                        .environment(pokeStats)
+                        .environment(pokeBox)
+                }
         }
     }
 }
 
-struct RootView: View {
+struct WithDaysRootView: View {
     @Environment(CalendarStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
 
