@@ -185,8 +185,7 @@ struct HistoryDrawer: View {
                     if stats.isStats {
                         statsRows
                     } else if sections.isEmpty {
-                        emptyRow(query.isEmpty ? "計算した対面が
-ここに自動で残ります" : "見つかりません")
+                        emptyRow(query.isEmpty ? "計算した対面が\nここに自動で残ります" : "見つかりません")
                     } else {
                         ForEach(sections) { section in
                             Text(section.title)
@@ -279,8 +278,7 @@ struct HistoryDrawer: View {
     private var statsRows: some View {
         let sections = statsGroups
         if sections.isEmpty {
-            emptyRow(query.isEmpty ? "Stats Mode で見たポケモンが
-ここに自動で残ります" : "見つかりません")
+            emptyRow(query.isEmpty ? "Stats Mode で見たポケモンが\nここに自動で残ります" : "見つかりません")
         } else {
             ForEach(sections) { section in
                 Text(section.title)
