@@ -179,6 +179,7 @@ final class AppModel {
     }
 
     func learnset(_ name: String) -> [String]? {
+        if let bundled = data.bundledLearnsets[name] { return bundled }
         guard let learnsets, let en = data.usageNames.pokemons[name] ?? data.usageNames.pokemons[data.usageName(of: name)] else { return nil }
         return learnsets[en]
     }

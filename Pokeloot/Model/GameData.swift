@@ -122,6 +122,7 @@ final class GameData {
     let itemOrder: [String]
     let aliases: [String: [String: [String]]]
     let usageNames: UsageNames
+    let bundledLearnsets: [String: [String]]
     private var megaParentCache: [String: String] = [:]
     private var formsCache: [String: [String]] = [:]
     private var groupCache: [String: String] = [:]
@@ -266,6 +267,11 @@ final class GameData {
         )
         usageNames.pokemonOrder = names["pokemons"]?.object?.keys ?? []
         self.usageNames = usageNames
+        var bundled: [String: [String]] = [:]
+        for (name, list) in load("learnsets").object?.entries ?? [] {
+            bundled[name] = list.stringList ?? []
+        }
+        self.bundledLearnsets = bundled
     }
 
     static func baseName(_ name: String) -> String {

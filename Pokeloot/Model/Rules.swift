@@ -73,6 +73,9 @@ enum Rules {
         "ふとうのけん": [(.current, .a, 1)],
         "ふくつのたて": [(.current, .b, 1)],
         "ぬめぬめ": [(.opponent, .s, -1)],
+        "とくじょう": [(.current, .c, 1)],
+        "みずがため": [(.current, .b, 2)],
+        "きずなへんげ": [(.current, .a, 1), (.current, .c, 1), (.current, .s, 1)],
     ]
 
     static let weatherAbilities: [String: String] = [

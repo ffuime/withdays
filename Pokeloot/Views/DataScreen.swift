@@ -961,10 +961,10 @@ struct MoveLearnersSheet: View {
     let closeParent: () -> Void
 
     private var learners: [String] {
-        guard let learnsets = model.learnsets else { return [] }
         let data = model.data
-        let english = Set(learnsets.filter { $0.value.contains(name) }.map(\.key))
+        let english = Set((model.learnsets ?? [:]).filter { $0.value.contains(name) }.map(\.key))
         return data.pokemonOrder.filter { pokemon in
+            if let bundled = data.bundledLearnsets[pokemon] { return bundled.contains(name) }
             guard let en = data.usageNames.pokemons[pokemon] else { return false }
             return english.contains(en)
         }

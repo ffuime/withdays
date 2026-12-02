@@ -15,7 +15,6 @@ struct HistoryDrawer: View {
     @State private var dragAccepted: Bool?
     @State private var showHelp = false
     @State private var showSettings = false
-    @State private var appListHeight: CGFloat = 0
 
     private var helpButton: some View {
         Button {
@@ -111,12 +110,10 @@ struct HistoryDrawer: View {
                 .padding(.trailing, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 8)
-                ScrollView {
-                    AppSwitcherList(close: close)
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 32)
+                List {
+                    AppSwitcherSections(close: close)
                 }
-                .scrollIndicators(.hidden)
+                .modifier(SidebarListStyle())
             } else {
             HStack(spacing: 12) {
                 Spacer()
@@ -157,76 +154,63 @@ struct HistoryDrawer: View {
             .padding(.top, 8)
             .padding(.bottom, 8)
 
-            ScrollView {
-                AppSwitcherList(close: close)
-                    .padding(.horizontal, 16)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { appListHeight = $0 }
-            }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(height: min(appListHeight, 380))
-            .padding(.bottom, 14)
-
-            Text("履歴")
-                .font(.system(size: 30, weight: .bold))
-                .foregroundStyle(Palette.ink)
-                .padding(.leading, 24)
-                .padding(.bottom, 8)
-
-            if searching {
-                HStack(spacing: 8) {
-                    Icon(name: "search", size: 16)
-                        .foregroundStyle(Palette.secondary)
-                    TextField("ポケモン・わざで検索", text: $query)
-                        .focused($focused)
-                        .submitLabel(.search)
-                        .onChange(of: focused) { _, value in
-                            if !value, searching {
-                                withAnimation(.snappy) {
-                                    searching = false
-                                    query = ""
+            List {
+                AppSwitcherSections(close: close)
+                Section {
+                    if searching {
+                        HStack(spacing: 8) {
+                            Icon(name: "search", size: 16)
+                                .foregroundStyle(Palette.secondary)
+                            TextField("ポケモン・わざで検索", text: $query)
+                                .focused($focused)
+                                .submitLabel(.search)
+                                .onChange(of: focused) { _, value in
+                                    if !value, searching {
+                                        withAnimation(.snappy) {
+                                            searching = false
+                                            query = ""
+                                        }
+                                    }
                                 }
+                                .autocorrectionDisabled()
+                                .textInputAutocapitalization(.never)
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(height: 42)
+                        .background(Palette.field, in: Capsule())
+                        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                    }
+                    if stats.isStats {
+                        statsRows
+                    } else if sections.isEmpty {
+                        emptyRow(query.isEmpty ? "計算した対面が
+ここに自動で残ります" : "見つかりません")
+                    } else {
+                        ForEach(sections) { section in
+                            Text(section.title)
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Palette.secondary)
+                                .padding(.top, 14)
+                                .listRowInsets(EdgeInsets(top: 0, leading: 24, bottom: 0, trailing: 16))
+                                .listRowSeparator(.hidden)
+                                .listRowBackground(Color.clear)
+                            ForEach(section.entries) { entry in
+                                row(entry)
                             }
                         }
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                }
-                .padding(.horizontal, 14)
-                .frame(height: 42)
-                .background(Palette.field, in: Capsule())
-                .padding(.horizontal, 16)
-                .padding(.bottom, 8)
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-
-            if stats.isStats {
-                statsContent
-            } else if sections.isEmpty {
-                Text(query.isEmpty ? "計算した対面が\nここに自動で残ります" : "見つかりません")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Palette.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                List {
-                    ForEach(sections) { section in
-                        Text(section.title)
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(Palette.secondary)
-                            .padding(.top, 14)
-                            .listRowInsets(EdgeInsets(top: 0, leading: 24, bottom: 0, trailing: 16))
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
-                        ForEach(section.entries) { entry in
-                            row(entry)
-                        }
                     }
+                } header: {
+                    Text("履歴")
+                        .font(.system(size: 30, weight: .bold))
+                        .foregroundStyle(Palette.ink)
+                        .textCase(nil)
+                        .padding(.leading, 8)
+                        .padding(.top, 10)
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                .scrollDismissesKeyboard(.immediately)
-                .environment(\.defaultMinListRowHeight, 10)
             }
+            .modifier(SidebarListStyle())
             }
         }
         .background(Palette.card.ignoresSafeArea())
@@ -292,34 +276,36 @@ struct HistoryDrawer: View {
     }
 
     @ViewBuilder
-    private var statsContent: some View {
+    private var statsRows: some View {
         let sections = statsGroups
         if sections.isEmpty {
-            Text(query.isEmpty ? "Stats Mode で見たポケモンが\nここに自動で残ります" : "見つかりません")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Palette.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            emptyRow(query.isEmpty ? "Stats Mode で見たポケモンが
+ここに自動で残ります" : "見つかりません")
         } else {
-            List {
-                ForEach(sections) { section in
-                    Text(section.title)
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Palette.secondary)
-                        .padding(.top, 14)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 24, bottom: 0, trailing: 16))
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                    ForEach(section.entries) { entry in
-                        statsRow(entry)
-                    }
+            ForEach(sections) { section in
+                Text(section.title)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Palette.secondary)
+                    .padding(.top, 14)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 24, bottom: 0, trailing: 16))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                ForEach(section.entries) { entry in
+                    statsRow(entry)
                 }
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .scrollDismissesKeyboard(.immediately)
-            .environment(\.defaultMinListRowHeight, 10)
         }
+    }
+
+    private func emptyRow(_ text: String) -> some View {
+        Text(text)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Palette.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 48)
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
     }
 
     private func statsRow(_ entry: StatsHistoryEntry) -> some View {
@@ -547,5 +533,15 @@ private struct HistoryPreview: View {
         .padding(20)
         .frame(width: 300, alignment: .leading)
         .background(Palette.card)
+    }
+}
+
+struct SidebarListStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.immediately)
+            .environment(\.defaultMinListRowHeight, 10)
     }
 }

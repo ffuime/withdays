@@ -1,3 +1,0 @@
-sudachipy>=0.6
-sudachidict_core
-pytest

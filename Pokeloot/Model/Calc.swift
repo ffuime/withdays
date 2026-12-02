@@ -682,6 +682,8 @@ enum Calc {
             basePower = p <= 1 ? 200 : p <= 4 ? 150 : p <= 9 ? 100 : p <= 16 ? 80 : p <= 32 ? 40 : 20
         case "ハードプレス":
             basePower = max(1, 100 * defHP.now / max(1, defHP.max))
+        case "にぎりつぶす":
+            basePower = max(1, 120 * defHP.now / max(1, defHP.max))
         case "アシストパワー", "つけあがる":
             basePower = 20 + 20 * (rankSum(atk) + max(0, atk.rankBoost))
         case "おはかまいり":

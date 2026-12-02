@@ -249,13 +249,10 @@ struct WithDaysSidebar: View {
     @State private var dragAccepted: Bool?
 
     var body: some View {
-        ScrollView {
-            AppSwitcherList(close: { AppShell.shared.closeSidebar() })
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 32)
+        List {
+            AppSwitcherSections(close: { AppShell.shared.closeSidebar() })
         }
-        .scrollIndicators(.hidden)
+        .modifier(SidebarListStyle())
         .background(Palette.card.ignoresSafeArea())
         .simultaneousGesture(
             DragGesture(minimumDistance: 14, coordinateSpace: .global)
@@ -275,8 +272,9 @@ struct WithDaysSidebar: View {
     }
 }
 
-/// Every screen of both apps, under a heading for each app. Each heading folds its list away.
-struct AppSwitcherList: View {
+/// Every screen of both apps, as list sections under a heading for each app. A heading folds its section
+/// away the way a list does.
+struct AppSwitcherSections: View {
     @Environment(AppModel.self) private var model
     @Environment(StatsModel.self) private var stats
     @AppStorage("sidebarPokelootOpen") private var pokelootOpen = true
@@ -306,51 +304,46 @@ struct AppSwitcherList: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        Section(isExpanded: $pokelootOpen) {
+            ForEach(pokelootItems) { item in
+                row(title: item.title, subtitle: item.subtitle, current: shell.app == .pokeloot && stats.mode == item.id) {
+                    Group {
+                        if let image = item.image {
+                            Icon(name: image, size: 18)
+                        } else if let symbol = item.symbol {
+                            Image(systemName: symbol)
+                                .font(.system(size: 17, weight: .semibold))
+                        }
+                    }
+                    .foregroundStyle(item.tint)
+                    .frame(width: 36, height: 36)
+                    .background(Circle().fill(item.tint.opacity(0.12)))
+                } action: {
+                    openPokeloot(item.id)
+                }
+            }
+        } header: {
             heading("Pokéloot", open: $pokelootOpen)
-            if pokelootOpen {
-                ForEach(pokelootItems) { item in
-                    row(title: item.title, subtitle: item.subtitle, current: shell.app == .pokeloot && stats.mode == item.id) {
-                        Group {
-                            if let image = item.image {
-                                Icon(name: image, size: 18)
-                            } else if let symbol = item.symbol {
-                                Image(systemName: symbol)
-                                    .font(.system(size: 17, weight: .semibold))
-                            }
-                        }
-                        .foregroundStyle(item.tint)
-                        .frame(width: 36, height: 36)
-                        .background(Circle().fill(item.tint.opacity(0.12)))
-                    } action: {
-                        openPokeloot(item.id)
-                    }
-                }
-                .transition(.opacity.combined(with: .move(edge: .top)))
+        }
+        Section(isExpanded: $withDaysOpen) {
+            row(title: "Calendar", subtitle: "Appleのカレンダーと同期する月表示カレンダー", current: isCurrent(.calendar)) {
+                Image(systemName: "calendar")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .frame(width: 36, height: 36)
+                    .background(RoundedRectangle(cornerRadius: 36 * 0.225, style: .continuous).fill(Color.brand))
+            } action: {
+                openWithDays(.calendar)
             }
+            ForEach(services) { service in
+                row(title: service.name, subtitle: service.summary, current: isCurrent(service.mode)) {
+                    ServiceIcon(name: service.icon, size: 36)
+                } action: {
+                    openWithDays(service.mode)
+                }
+            }
+        } header: {
             heading("WithDays", open: $withDaysOpen)
-                .padding(.top, 12)
-            if withDaysOpen {
-                Group {
-                    row(title: "Calendar", subtitle: "Appleのカレンダーと同期する月表示カレンダー", current: isCurrent(.calendar)) {
-                        Image(systemName: "calendar")
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(Color.white)
-                            .frame(width: 36, height: 36)
-                            .background(RoundedRectangle(cornerRadius: 36 * 0.225, style: .continuous).fill(Color.brand))
-                    } action: {
-                        openWithDays(.calendar)
-                    }
-                    ForEach(services) { service in
-                        row(title: service.name, subtitle: service.summary, current: isCurrent(service.mode)) {
-                            ServiceIcon(name: service.icon, size: 36)
-                        } action: {
-                            openWithDays(service.mode)
-                        }
-                    }
-                }
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            }
         }
     }
 
@@ -363,7 +356,7 @@ struct AppSwitcherList: View {
     private func heading(_ title: String, open: Binding<Bool>) -> some View {
         Button {
             Haptics.play(.light)
-            withAnimation(.snappy(duration: 0.28)) { open.wrappedValue.toggle() }
+            withAnimation { open.wrappedValue.toggle() }
         } label: {
             HStack(spacing: 8) {
                 Text(title)
@@ -375,11 +368,11 @@ struct AppSwitcherList: View {
                     .foregroundStyle(Palette.secondary)
                     .rotationEffect(.degrees(open.wrappedValue ? 0 : -90))
             }
-            .padding(.horizontal, 10)
             .frame(height: 40)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .textCase(nil)
         .accessibilityLabel(title)
         .accessibilityValue(open.wrappedValue ? "開いている" : "閉じている")
     }
@@ -409,6 +402,9 @@ struct AppSwitcherList: View {
         }
         .buttonStyle(PressableStyle())
         .accessibilityAddTraits(current ? .isSelected : [])
+        .listRowInsets(EdgeInsets(top: 2, leading: 12, bottom: 2, trailing: 12))
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
     }
 
     private func openPokeloot(_ mode: AppMode) {
