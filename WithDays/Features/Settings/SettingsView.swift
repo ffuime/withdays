@@ -79,7 +79,7 @@ struct SettingsView: View {
                 .foregroundStyle(.primary)
             }
 
-            Section("WithDays") {
+            Section("QYOBI") {
                 LabeledContent("バージョン", value: "\(AppInfo.version) (\(AppInfo.build))")
                 NavigationLink("更新履歴") { ChangelogView() }
                 Link(destination: AppInfo.repositoryURL) {

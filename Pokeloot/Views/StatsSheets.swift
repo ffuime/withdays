@@ -232,7 +232,7 @@ struct LearnsetSheet: View {
         guard let learnable = model.learnset(stats.side(role).name) else { return nil }
         let catalog = StatsCatalog.shared
         let set = Set(learnable)
-        let infos = StatsCatalog.sortedMoves(catalog.moveOrder.filter { set.contains($0) }).compactMap { catalog.moveInfo($0) }.filter { filter.matches($0) }
+        let infos = StatsCatalog.sortedMoves(catalog.learnableMoves(set)).compactMap { catalog.moveInfo($0) }.filter { filter.matches($0) }
         let tiers = Search.rank(infos.map(searchText), query: query)
         return Search.ordered(infos.count, tiers: tiers) { infos[$0].name }.map { infos[$0] }
     }

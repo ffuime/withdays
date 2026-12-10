@@ -1,30 +1,29 @@
 import AppIntents
 import Foundation
 
-/// The apps inside WithDays, for the ショートカット app and Siri.
+/// The tools inside QYOBI, for the ショートカット app and Siri. Raw values stay as they were, so saved shortcuts keep working.
 enum WithDaysScreen: String, AppEnum {
-    case calendar, todo, tooc, slides, notes, go, planner, subscribes, gallery, holder
+    case calendar, slides, notes, todo, go, planner, subscribes, gallery, holder, noto
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "アプリ"
 
     static let caseDisplayRepresentations: [WithDaysScreen: DisplayRepresentation] = [
-        .calendar: DisplayRepresentation(title: "Calendar", image: .init(systemName: "calendar")),
-        .todo: DisplayRepresentation(title: "ToDo", image: .init(systemName: "checklist")),
-        .tooc: DisplayRepresentation(title: "tooc", image: .init(systemName: "message")),
-        .slides: DisplayRepresentation(title: "Slides", image: .init(systemName: "rectangle.on.rectangle.angled")),
-        .notes: DisplayRepresentation(title: "Notes", image: .init(systemName: "pencil.and.scribble")),
+        .calendar: DisplayRepresentation(title: "Daito", image: .init(systemName: "calendar")),
+        .slides: DisplayRepresentation(title: "Forma", image: .init(systemName: "rectangle.on.rectangle.angled")),
+        .notes: DisplayRepresentation(title: "Dott", image: .init(systemName: "pencil.and.scribble")),
+        .todo: DisplayRepresentation(title: "Listo", image: .init(systemName: "checklist")),
         .go: DisplayRepresentation(title: "Go", image: .init(systemName: "tram")),
-        .planner: DisplayRepresentation(title: "Planner", image: .init(systemName: "yensign.circle")),
-        .subscribes: DisplayRepresentation(title: "Subscribes", image: .init(systemName: "creditcard")),
-        .gallery: DisplayRepresentation(title: "Gallery", image: .init(systemName: "photo.on.rectangle")),
+        .planner: DisplayRepresentation(title: "Fince", image: .init(systemName: "yensign.circle")),
+        .subscribes: DisplayRepresentation(title: "Subio", image: .init(systemName: "creditcard")),
+        .gallery: DisplayRepresentation(title: "Picta", image: .init(systemName: "photo.on.rectangle")),
         .holder: DisplayRepresentation(title: "Holder", image: .init(systemName: "rectangle.portrait.on.rectangle.portrait")),
+        .noto: DisplayRepresentation(title: "Noto", image: .init(systemName: "note.text")),
     ]
 
     var mode: HomeMode {
         switch self {
         case .calendar: .calendar
         case .todo: .todo
-        case .tooc: .tooc
         case .slides: .slides
         case .notes: .notes
         case .go: .go
@@ -32,13 +31,14 @@ enum WithDaysScreen: String, AppEnum {
         case .subscribes: .subs
         case .gallery: .gallery
         case .holder: .holder
+        case .noto: .noto
         }
     }
 }
 
 struct OpenScreenIntent: AppIntent {
-    static let title: LocalizedStringResource = "WithDaysのアプリを開く"
-    static let description = IntentDescription("Calendar・ToDo・tooc・Slides・Notes・Go・Planner・Subscribes・Gallery・Holder を直接開きます。")
+    static let title: LocalizedStringResource = "QYOBIのツールを開く"
+    static let description = IntentDescription("Daito・Forma・Dott・Listo・Go・Fince・Subio・Picta・Noto を直接開きます。")
     static let openAppWhenRun: Bool = true
 
     @Parameter(title: "アプリ")

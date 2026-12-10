@@ -154,7 +154,7 @@ struct DeckExportModifier: ViewModifier {
             do {
                 let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
                 guard status == .authorized || status == .limited else {
-                    throw SlidesFiles.Failure(message: "写真への保存が許可されていません。設定アプリの「WithDays」→「写真」で許可してください。")
+                    throw SlidesFiles.Failure(message: "写真への保存が許可されていません。設定アプリの「QYOBI」→「写真」で許可してください。")
                 }
                 try await PHPhotoLibrary.shared().performChanges {
                     PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: url, options: nil)

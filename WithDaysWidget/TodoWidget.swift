@@ -130,7 +130,7 @@ struct TodoWidgetView: View {
             }
 
             if !entry.hasAccess {
-                Text("WithDays を開いて、リマインダーへのアクセスを許可してください。")
+                Text("QYOBI を開いて、リマインダーへのアクセスを許可してください。")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

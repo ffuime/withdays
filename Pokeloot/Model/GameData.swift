@@ -205,6 +205,18 @@ final class GameData {
             )
             moveOrder.append(name)
         }
+        for (name, value) in load("moves_all").object?.entries ?? [] where moves[name] == nil && value["category"]?.string != "変化" {
+            let power = value["power"]?.int
+            moves[name] = Move(
+                name: name,
+                type: value["type"]?.string ?? "",
+                category: value["category"]?.string ?? "",
+                power: power,
+                powerText: power.map(String.init) ?? "-",
+                effect: value["effect"]?.string ?? "",
+                remarks: value["remarks"]?.string.map { [$0] } ?? []
+            )
+        }
         self.moves = moves
         self.moveOrder = moveOrder
 

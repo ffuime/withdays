@@ -276,7 +276,7 @@ struct SubsEditor: View {
                 try await SubsScreenTime.authorize()
                 picking = true
             } catch {
-                problem = "スクリーンタイムと連携できませんでした。このWithDaysではスクリーンタイムが使えないかもしれません。（\(error.localizedDescription)）"
+                problem = "スクリーンタイムと連携できませんでした。このQYOBIではスクリーンタイムが使えないかもしれません。（\(error.localizedDescription)）"
             }
         }
     }

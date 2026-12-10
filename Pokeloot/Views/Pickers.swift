@@ -463,7 +463,7 @@ struct EntrySearchSheet: View {
         switch kind {
         case .moves: return data.moves[name]?.effect ?? ""
         case .abilities: return data.abilities[name]?.effect ?? ""
-        case .items: return data.items[name]?.effect ?? ""
+        case .items: return data.items[name]?.effect ?? StatsCatalog.shared.itemEffect(name)
         }
     }
 
@@ -496,7 +496,7 @@ struct EntrySearchSheet: View {
         }
         var percent: [String: String] = [:]
         var used: [String] = []
-        for pair in usage where percent[pair.0] == nil && exists(pair.0) {
+        for pair in usage where percent[pair.0] == nil && (kind != .moves || exists(pair.0)) {
             percent[pair.0] = "\(numberText(pair.1))%"
             used.append(pair.0)
         }
@@ -516,7 +516,7 @@ struct EntrySearchSheet: View {
             lists.append(("使用率", used))
             if kind == .moves, let learnable = model.learnset(name) {
                 let set = Set(learnable)
-                lists.append(("覚えるわざ", names.filter { set.contains($0) }))
+                lists.append(("覚えるわざ", StatsCatalog.sortedMoves(StatsCatalog.shared.learnableMoves(set)).filter(exists)))
                 lists.append(("その他", names.filter { !set.contains($0) }))
             } else if kind == .moves {
                 let set = Set(used)

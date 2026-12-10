@@ -1,8 +1,8 @@
 import Foundation
 
 enum AppInfo {
-    static let name = "WithDays"
-    static let summary = "WithDays は、Appleのカレンダーの予定をそのまま読み書きする月表示のカレンダーです。iPhone や Mac のカレンダーと自動で同期されます。"
+    static let name = "QYOBI"
+    static let summary = "QYOBI は、カレンダー（Daito）・スライド・ノート・ToDo・お金・サブスク・写真・メモと Pokéloot をひとつにまとめたアプリです。予定は Appleのカレンダーと自動で同期されます。"
     static let repositoryURL = URL(string: "https://github.com/ffuime/withdays")!
 
     static var version: String {

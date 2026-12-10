@@ -7,7 +7,7 @@ enum HomeRoute: Hashable {
 }
 
 enum HomeMode: String {
-    case calendar, todo, go, mo, notes, slides, tooc, subs, gallery, holder
+    case calendar, todo, go, mo, notes, slides, subs, gallery, holder, noto
 }
 
 struct HomeView: View {
@@ -63,8 +63,8 @@ struct HomeView: View {
     private var isNotes: Bool { mode == HomeMode.notes.rawValue }
     /// Slides brings its own navigation, so it's laid over the calendar's rather than inside it.
     private var isSlides: Bool { mode == HomeMode.slides.rawValue }
-    /// tooc brings its own tab bar and navigation, so it's laid over the calendar's like Slides.
-    private var isTooc: Bool { mode == HomeMode.tooc.rawValue }
+    /// Noto brings its own navigation, so it's laid over the calendar's like Slides.
+    private var isNoto: Bool { mode == HomeMode.noto.rawValue }
     /// Subscribes brings its own tabs and navigation too.
     private var isSubs: Bool { mode == HomeMode.subs.rawValue }
     /// Gallery and Holder are laid over everything too.
@@ -76,7 +76,7 @@ struct HomeView: View {
         holderSwap ? .opacity : .move(edge: .bottom).combined(with: .opacity)
     }
     /// Go, Planner and Notes bring their own bars; the calendar's toolbar and buttons stay out of them.
-    private var isOwnScreen: Bool { isGo || isMo || isNotes || isSlides || isTooc || isSubs || isGallery || isHolder }
+    private var isOwnScreen: Bool { isGo || isMo || isNotes || isSlides || isNoto || isSubs || isGallery || isHolder }
 
     private var displayedMonth: Date {
         let id = page ?? 0
@@ -86,7 +86,7 @@ struct HomeView: View {
     /// The screen for the current mode; split out so the body type-checks in reasonable time.
     private var modeContent: some View {
         ZStack {
-            if isSlides || isTooc || isSubs || isGallery || isHolder {
+            if isSlides || isNoto || isSubs || isGallery || isHolder {
                 Color(uiColor: .systemBackground)
             } else if isNotes {
                 NotesView {
@@ -163,15 +163,13 @@ struct HomeView: View {
             }
             .animation(.snappy(duration: 0.35), value: isSlides)
             .overlay {
-                if isTooc {
-                    ToocRootView {
-                        AppShell.shared.openSidebar()
-                    }
-                    .background(Color(uiColor: .systemBackground))
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                if isNoto {
+                    NotoRootView()
+                        .background(Color(uiColor: .systemBackground))
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            .animation(.snappy(duration: 0.35), value: isTooc)
+            .animation(.snappy(duration: 0.35), value: isNoto)
             .overlay {
                 if isSubs {
                     SubsView {
@@ -516,7 +514,7 @@ struct HomeView: View {
     @ViewBuilder
     private var toastLayer: some View {
         // Mo shows the toast above its own tab bar.
-        if let toast = toasts.current, !isMo, !isNotes, !isSlides, !isTooc, !isSubs, !isGallery, !isHolder {
+        if let toast = toasts.current, !isMo, !isNotes, !isSlides, !isNoto, !isSubs, !isGallery, !isHolder {
             UndoToastView(toast: toast) { toasts.performUndo() }
                 .padding(.horizontal, isTodo ? 20 : 20 + 56 + 10)
                 .padding(.bottom, isTodo ? 20 + 56 + 12 : 20)
@@ -641,8 +639,6 @@ struct HomeView: View {
     private func open(_ url: URL) {
         // Pokéloot's links are the app's to handle.
         if url.scheme == "pokefire" { return }
-        // The phone number check (reCAPTCHA) comes back through a link of Firebase's own.
-        if ToocServer.handle(url) { return }
         path.removeAll()
         editor = nil
         detail = nil
@@ -655,18 +651,6 @@ struct HomeView: View {
         }
         if url.host == "go" {
             mode = HomeMode.go.rawValue
-            return
-        }
-        if url.host == "tooc" {
-            // From a tooc notification: open tooc, then the talk.
-            mode = HomeMode.tooc.rawValue
-            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-            if let room = items.first(where: { $0.name == "room" })?.value {
-                ToocNotifications.open(room)
-            }
-            if let id = items.first(where: { $0.name == "add" })?.value {
-                ToocNotifications.find(id)
-            }
             return
         }
         guard let day = DeepLink.day(from: url) else { return }

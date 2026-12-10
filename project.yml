@@ -27,10 +27,6 @@ settings:
 packages:
   SlidesFeature:
     path: SlidesFeature
-  # tooc's server. 12.x: 13 needs Xcode 26.2 or later.
-  Firebase:
-    url: https://github.com/firebase/firebase-ios-sdk
-    from: 12.0.0
 
 targets:
   WithDays:
@@ -38,18 +34,12 @@ targets:
     platform: iOS
     sources:
       - path: WithDays
-        excludes:
-          - GoogleService-Info.plist
       # Pokéloot (PokéFire, PokéStats, PokéData, PokéBox): its code, images and game data.
       - path: Pokeloot
-      # Written by the build from the GOOGLE_SERVICE_INFO_PLIST secret; without it tooc has no server.
-      - path: WithDays/GoogleService-Info.plist
-        buildPhase: resources
-        optional: true
     info:
       path: WithDays/Info.plist
       properties:
-        CFBundleDisplayName: WithDays
+        CFBundleDisplayName: QYOBI
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: ja
@@ -66,11 +56,11 @@ targets:
         NSCalendarsWriteOnlyAccessUsageDescription: Appleのカレンダーに予定を追加するために使います。
         NSRemindersFullAccessUsageDescription: ToDoとしてAppleのリマインダーを表示・追加・編集するために使います。
         NSRemindersUsageDescription: ToDoとしてAppleのリマインダーを表示・追加・編集するために使います。
-        NSLocationWhenInUseUsageDescription: Goで最寄り駅から電車の時刻を調べ、toocで位置情報を送るために使います。
-        NSCameraUsageDescription: Notesで書類をスキャンし、toocで友だちのQRコードを読み取って写真を撮って送り、Galleryで写真を撮るために使います。
-        NSFaceIDUsageDescription: Galleryのロックしたアルバムを開き、toocのパスコードロックを解除するために使います。
-        NSAppleMusicUsageDescription: Goで再生中の曲を表示し、再生・一時停止・スキップ・シャッフルを操作するために使います。
-        NSPhotoLibraryAddUsageDescription: Slidesで書き出したスライドの画像や、toocで届いた写真、Galleryの写真、Pokélootのポケモンのカードを写真に保存するために使います。
+        NSLocationWhenInUseUsageDescription: Goで最寄り駅から電車の時刻を調べるために使います。
+        NSCameraUsageDescription: Dott・Notoで書類をスキャンし、Notoで写真を撮って貼り付け、Pictaで写真を撮るために使います。
+        NSFaceIDUsageDescription: Pictaのロックしたアルバムと、Notoのロックしたメモを開くために使います。
+        NSAppleMusicUsageDescription: Goで再生中の曲と歌詞を表示し、再生・一時停止・スキップ・シャッフルを操作するために使います。
+        NSPhotoLibraryAddUsageDescription: Formaで書き出したスライドの画像や、Pictaの写真、Pokélootのポケモンのカードを写真に保存するために使います。
         # Notes are kept in Documents and shown in the Files app.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
@@ -90,14 +80,6 @@ targets:
       - target: WithDaysWidget
       - target: SubsReport
       - package: SlidesFeature
-      - package: Firebase
-        product: FirebaseCore
-      - package: Firebase
-        product: FirebaseAuth
-      - package: Firebase
-        product: FirebaseFirestore
-      - package: Firebase
-        product: FirebaseStorage
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ffuime.withdays
@@ -108,61 +90,6 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         GENERATE_INFOPLIST_FILE: NO
         ENABLE_PREVIEWS: YES
-        CODE_SIGN_STYLE: Automatic
-
-  # tooc as an app of its own (tooc.ipa): the same code as inside WithDays, without the calendar around it.
-  Tooc:
-    type: application
-    platform: iOS
-    sources:
-      - path: Tooc
-        excludes:
-          - AppIcon.svg
-      - path: WithDays/Features/Tooc
-      - path: WithDays/Support/AppInfo.swift
-      - path: WithDays/Components/ZoomableImage.swift
-      # The same Firebase settings as WithDays (written by the build).
-      - path: WithDays/GoogleService-Info.plist
-        buildPhase: resources
-        optional: true
-    info:
-      path: Tooc/Info.plist
-      properties:
-        CFBundleDisplayName: tooc
-        CFBundleShortVersionString: $(MARKETING_VERSION)
-        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        CFBundleDevelopmentRegion: ja
-        LSRequiresIPhoneOS: true
-        UILaunchScreen: {}
-        UISupportedInterfaceOrientations:
-          - UIInterfaceOrientationPortrait
-        ITSAppUsesNonExemptEncryption: false
-        NSLocationWhenInUseUsageDescription: トークで位置情報を送るために使います。
-        NSCameraUsageDescription: 友だちのQRコードを読み取り、写真を撮って送るために使います。
-        NSFaceIDUsageDescription: パスコードロックを Face ID で解除するために使います。
-        NSPhotoLibraryAddUsageDescription: 届いた写真やMyQRを写真に保存するために使います。
-        CFBundleURLTypes:
-          - CFBundleURLName: com.ffuime.tooc
-            CFBundleURLSchemes:
-              - tooc
-    dependencies:
-      - package: Firebase
-        product: FirebaseCore
-      - package: Firebase
-        product: FirebaseAuth
-      - package: Firebase
-        product: FirebaseFirestore
-      - package: Firebase
-        product: FirebaseStorage
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.ffuime.tooc
-        PRODUCT_NAME: tooc
-        # tooc's own version (its changelog is ToocInfo).
-        MARKETING_VERSION: "1.4.0"
-        TARGETED_DEVICE_FAMILY: "1"
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_STYLE: Automatic
 
   WithDaysWidget:
@@ -178,7 +105,7 @@ targets:
     info:
       path: WithDaysWidget/Info.plist
       properties:
-        CFBundleDisplayName: WithDays
+        CFBundleDisplayName: QYOBI
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: ja
@@ -210,7 +137,7 @@ targets:
     info:
       path: SubsReport/Info.plist
       properties:
-        CFBundleDisplayName: WithDays
+        CFBundleDisplayName: QYOBI
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: ja

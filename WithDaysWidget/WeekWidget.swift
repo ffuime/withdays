@@ -159,7 +159,7 @@ struct WeekWidgetView: View {
                     }
                 }
             } else {
-                Text("WithDays を開いて、カレンダーへのアクセスを許可してください。")
+                Text("QYOBI を開いて、カレンダーへのアクセスを許可してください。")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

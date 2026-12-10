@@ -344,7 +344,7 @@ struct GalleryCameraView: View {
                     }
                     if model.denied {
                         ContentUnavailableView("カメラを使えません", systemImage: "camera",
-                                               description: Text("設定アプリで WithDays のカメラをオンにしてください。"))
+                                               description: Text("設定アプリで QYOBI のカメラをオンにしてください。"))
                             .foregroundStyle(.white)
                     }
                 }

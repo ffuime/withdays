@@ -240,7 +240,7 @@ enum UsageLoader {
         let day = try await getJSON("/data/meta/\(seasonName)/\(date)/Singles.json")
         func pairs(_ rows: JSON?, _ table: [String: String]) -> [UsagePair] {
             (rows?.array ?? []).map { row in
-                UsagePair(name: row[0]?.string.flatMap { table[$0] }, pct: row[1]?.double ?? 0)
+                UsagePair(name: row[0]?.string.map { table[$0] ?? $0 }, pct: row[1]?.double ?? 0)
             }
         }
         func items(_ rows: JSON?) -> [UsagePair] {
@@ -254,6 +254,8 @@ enum UsageLoader {
                     ja = mapped
                 } else if name.range(of: "ite( [XYZ])?$", options: .regularExpression) != nil {
                     ja = megaStone
+                } else if !name.isEmpty {
+                    ja = catalog.itemNames[name] ?? name
                 } else {
                     ja = "?\(index)"
                 }
@@ -268,9 +270,14 @@ enum UsageLoader {
                 }
                 .map { UsagePair(name: $0.element.hasPrefix("?") ? nil : $0.element, pct: Calc.jsRound((merged[$0.element] ?? 0) * 10) / 10) }
         }
+        var english: [(String, String)] = names.pokemonOrder.compactMap { ja in names.pokemons[ja].map { (ja, $0) } }
+        let known = Set(english.map(\.1))
+        for (en, _) in day["pokemon"]?.object?.entries ?? [] where !known.contains(en) {
+            if let ja = catalog.pokemonNames[en], GameData.shared.pokemons[ja] != nil { english.append((ja, en)) }
+        }
         var pokemons: [String: UsageEntry] = [:]
-        for ja in names.pokemonOrder {
-            guard let en = names.pokemons[ja], let entry = day["pokemon"]?[en] else { continue }
+        for (ja, en) in english {
+            guard let entry = day["pokemon"]?[en] else { continue }
             pokemons[ja] = UsageEntry(
                 rank: entry["position"]?.int ?? Int.max,
                 moves: pairs(entry["move"], catalog.moveNames),

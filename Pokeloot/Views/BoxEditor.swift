@@ -832,7 +832,7 @@ struct BoxMoveSheet: View {
         var lists: [(String, [String])] = [("使用率", usage)]
         if let learnable = model.learnset(entry.name) {
             let set = Set(learnable)
-            lists.append(("覚えるわざ", StatsCatalog.sortedMoves(catalog.moveOrder.filter { set.contains($0) })))
+            lists.append(("覚えるわざ", StatsCatalog.sortedMoves(catalog.learnableMoves(set))))
             lists.append(("その他", StatsCatalog.sortedMoves(catalog.moveOrder.filter { !set.contains($0) })))
         } else {
             let set = Set(usage)

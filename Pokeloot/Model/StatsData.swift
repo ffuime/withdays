@@ -34,6 +34,16 @@ final class StatsCatalog {
     let moveNames: [String: String]
     let itemNames: [String: String]
     let abilityNames: [String: String]
+    let pokemonNames: [String: String]
+
+    static func bundled(_ name: String) -> JSON {
+        guard
+            let url = Bundle.main.url(forResource: name, withExtension: "json"),
+            let data = try? Data(contentsOf: url),
+            let json = try? JSON.parse(data)
+        else { return .object(JSONObject()) }
+        return json
+    }
 
     private init() {
         let json: JSON = {
@@ -66,6 +76,24 @@ final class StatsCatalog {
             )
             moveOrder.append(name)
         }
+        for (name, value) in StatsCatalog.bundled("moves_all").object?.entries ?? [] where moves[name] == nil {
+            let remarks = (value["remarks"]?.string ?? "")
+                .split(whereSeparator: { $0 == "、" || $0 == "," })
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+            moves[name] = MoveInfo(
+                name: name,
+                type: value["type"]?.string ?? "",
+                category: value["category"]?.string ?? "",
+                power: value["power"]?.int,
+                accuracy: value["accuracy"]?.int,
+                pp: value["pp"]?.int,
+                effect: value["effect"]?.string ?? "",
+                target: value["target"]?.string ?? "",
+                remarks: remarks,
+                flags: [],
+                priority: value["priority"]?.int ?? 0
+            )
+        }
         self.moves = moves
         self.moveOrder = moveOrder
 
@@ -85,10 +113,26 @@ final class StatsCatalog {
             }
             return map
         }
+        let all = StatsCatalog.bundled("names_all")
+        func complete(_ key: String) -> [String: String] {
+            var map: [String: String] = [:]
+            for (from, to) in all[key]?.object?.entries ?? [] {
+                if let to = to.string { map[from] = to }
+            }
+            return map
+        }
         let usage = GameData.shared.usageNames
-        moveNames = usage.moves.merging(table("moves")) { _, new in new }
-        itemNames = usage.items.merging(table("items")) { _, new in new }
-        abilityNames = usage.abilities.merging(table("abilities")) { _, new in new }
+        moveNames = complete("moves").merging(usage.moves) { _, new in new }.merging(table("moves")) { _, new in new }
+        itemNames = complete("items").merging(usage.items) { _, new in new }.merging(table("items")) { _, new in new }
+        abilityNames = complete("abilities").merging(usage.abilities) { _, new in new }.merging(table("abilities")) { _, new in new }
+        pokemonNames = complete("pokemons")
+    }
+
+    func learnableMoves(_ learnable: Set<String>) -> [String] {
+        let listed = Set(moveOrder)
+        let ordered = moveOrder.filter { learnable.contains($0) }
+        let extra = learnable.filter { !listed.contains($0) && moves[$0] != nil }.sorted()
+        return ordered + extra
     }
 
     func moveInfo(_ name: String) -> MoveInfo? {

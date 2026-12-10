@@ -277,8 +277,10 @@ struct WithDaysSidebar: View {
 struct AppSwitcherSections: View {
     @Environment(AppModel.self) private var model
     @Environment(StatsModel.self) private var stats
-    @AppStorage("sidebarPokelootOpen") private var pokelootOpen = true
-    @AppStorage("sidebarWithDaysOpen") private var withDaysOpen = true
+    /// Plain state (saved on change) so folding animates; @AppStorage updates don't carry the animation.
+    @State private var pokelootOpen = UserDefaults.standard.object(forKey: "sidebarPokelootOpen") as? Bool ?? true
+    @State private var withDaysOpen = UserDefaults.standard.object(forKey: "sidebarWithDaysOpen") as? Bool ?? true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let close: () -> Void
 
     private var shell: AppShell { .shared }
@@ -300,7 +302,7 @@ struct AppSwitcherSections: View {
     ]
 
     private var services: [WithDaysService] {
-        ServiceShelf.shared.favoriteServices + ServiceShelf.shared.otherServices
+        ServiceShelf.shared.orderedServices
     }
 
     var body: some View {
@@ -326,12 +328,8 @@ struct AppSwitcherSections: View {
             heading("Pokéloot", open: $pokelootOpen)
         }
         Section(isExpanded: $withDaysOpen) {
-            row(title: "Calendar", subtitle: "Appleのカレンダーと同期する月表示カレンダー", current: isCurrent(.calendar)) {
-                Image(systemName: "calendar")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .frame(width: 36, height: 36)
-                    .background(RoundedRectangle(cornerRadius: 36 * 0.225, style: .continuous).fill(Color.brand))
+            row(title: "Daito", subtitle: "Appleのカレンダーと同期する月表示カレンダー", current: isCurrent(.calendar)) {
+                ServiceIcon(name: "ServiceIconDaito", size: 36)
             } action: {
                 openWithDays(.calendar)
             }
@@ -343,8 +341,10 @@ struct AppSwitcherSections: View {
                 }
             }
         } header: {
-            heading("WithDays", open: $withDaysOpen)
+            heading("QYOBI", open: $withDaysOpen)
         }
+        .onChange(of: pokelootOpen) { _, open in UserDefaults.standard.set(open, forKey: "sidebarPokelootOpen") }
+        .onChange(of: withDaysOpen) { _, open in UserDefaults.standard.set(open, forKey: "sidebarWithDaysOpen") }
     }
 
     private func isCurrent(_ mode: HomeMode) -> Bool {
@@ -356,7 +356,7 @@ struct AppSwitcherSections: View {
     private func heading(_ title: String, open: Binding<Bool>) -> some View {
         Button {
             Haptics.play(.light)
-            withAnimation { open.wrappedValue.toggle() }
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.32)) { open.wrappedValue.toggle() }
         } label: {
             HStack(spacing: 8) {
                 Text(title)
