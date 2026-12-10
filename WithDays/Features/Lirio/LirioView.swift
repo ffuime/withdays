@@ -22,6 +22,8 @@ struct LirioView: View {
     /// How far the song's details are pulled sideways (a swipe skips to the song before or after).
     @State private var headerShift: CGFloat = 0
     @State private var skipTask: Task<Void, Never>?
+    /// Which way a drag on the song's details is going: sideways skips songs, up folds them away.
+    @State private var headerAxis: Axis?
     /// The heights of the song's details and of the controls, which the lyrics keep clear of.
     @State private var topInset: CGFloat = 0
     @State private var bottomInset: CGFloat = 0
@@ -29,7 +31,14 @@ struct LirioView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var style: LirioBackground.Style { LirioBackground.Style(rawValue: backgroundStyle) ?? .artwork }
-    private var fold: Animation { reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.58, dampingFraction: 0.92) }
+    private var fold: Animation { Self.foldAnimation(reduceMotion) }
+    private var insets: EdgeInsets {
+        EdgeInsets(top: showsSong ? topInset : 0, leading: 0, bottom: showsSong ? bottomInset : 0, trailing: 0)
+    }
+
+    static func foldAnimation(_ reduceMotion: Bool) -> Animation {
+        reduceMotion ? .easeInOut(duration: 0.2) : .easeOut(duration: 0.38)
+    }
     private var songKey: String { music.song?.cacheKey ?? "" }
     private var showsSong: Bool { access == .authorized && music.hasItem }
 
@@ -41,10 +50,6 @@ struct LirioView: View {
                 ZStack {
                     lyricsArea
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .padding(.top, showsSong ? topInset : 0)
-                        .padding(.bottom, showsSong ? bottomInset : 0)
-                        .animation(fold, value: topInset)
-                        .animation(fold, value: bottomInset)
                     if showsSong {
                         panels
                     }
@@ -67,8 +72,14 @@ struct LirioView: View {
             }
         }
         .onChange(of: music.song) { _, _ in refreshCustom() }
-        .onChange(of: headerOpen) { _, open in UserDefaults.standard.set(open, forKey: "lirioHeaderOpen") }
-        .onChange(of: controlsOpen) { _, open in UserDefaults.standard.set(open, forKey: "lirioControlsOpen") }
+        .onChange(of: headerOpen) { _, open in
+            UserDefaults.standard.set(open, forKey: "lirioHeaderOpen")
+            if !open { topInset = 0 }
+        }
+        .onChange(of: controlsOpen) { _, open in
+            UserDefaults.standard.set(open, forKey: "lirioControlsOpen")
+            if !open { bottomInset = 0 }
+        }
         .onReceive(NotificationCenter.default.publisher(for: LirioStore.didChange)) { _ in refreshCustom() }
         .fullScreenCover(isPresented: $editing) {
             if let song = music.song {
@@ -118,28 +129,58 @@ struct LirioView: View {
 
     // MARK: Top
 
-    /// The song's details over the top of the lyrics and the controls over the bottom, each folding away by hand.
-    /// The lyrics move to keep clear of them, on the same spring.
+    /// The song's details over the top of the lyrics and the controls over the bottom. A quick swipe folds each away
+    /// (up for the details, down for the controls) and brings it back from the same edge; the lyrics stay where they are.
     private var panels: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 0) {
-                if headerOpen {
-                    header
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
-                handle(open: $headerOpen, openSymbol: "chevron.compact.up", closedSymbol: "chevron.compact.down", label: "曲の情報")
+            if headerOpen {
+                header
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if headerOpen { topInset = $0 } }
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            } else {
+                swipeZone(label: "曲の情報を表示", opensDown: true) { withAnimation(fold) { headerOpen = true } }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { topInset = $0 }
             Spacer(minLength: 0)
-            VStack(spacing: 0) {
-                handle(open: $controlsOpen, openSymbol: "chevron.compact.down", closedSymbol: "chevron.compact.up", label: "操作パネル")
-                if controlsOpen {
-                    controls
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+            if controlsOpen {
+                controls
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if controlsOpen { bottomInset = $0 } }
+                    .simultaneousGesture(swipe { down in
+                        if down { withAnimation(fold) { controlsOpen = false } }
+                    })
+                    .accessibilityAction(named: "操作パネルを隠す") { withAnimation(fold) { controlsOpen = false } }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else {
+                swipeZone(label: "操作パネルを表示", opensDown: false) { withAnimation(fold) { controlsOpen = true } }
+            }
+        }
+    }
+
+    /// A strip along a folded panel's edge that brings it back with a swipe.
+    private func swipeZone(label: String, opensDown: Bool, open: @escaping () -> Void) -> some View {
+        Color.clear
+            .frame(height: 64)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+            .gesture(swipe { down in if down == opensDown { open() } })
+            .accessibilityElement()
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { open() }
+    }
+
+    /// A quick up or down swipe; true when it went down.
+    private func swipe(_ action: @escaping (Bool) -> Void) -> some Gesture {
+        DragGesture(minimumDistance: 14)
+            .onEnded { value in
+                let dy = value.translation.height
+                guard abs(dy) > abs(value.translation.width) else { return }
+                let flung = value.predictedEndTranslation.height
+                if dy > 24 || flung > 90 {
+                    action(true)
+                } else if dy < -24 || flung < -90 {
+                    action(false)
                 }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomInset = $0 }
-        }
     }
 
     private var topBar: some View {
@@ -154,6 +195,12 @@ struct LirioView: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 4)
+        .padding(.bottom, 8)
+        .contentShape(Rectangle())
+        .gesture(swipe { down in
+            guard showsSong, down != headerOpen else { return }
+            withAnimation(fold) { headerOpen = down }
+        })
     }
 
     private var header: some View {
@@ -164,7 +211,8 @@ struct LirioView: View {
         }
         .animation(.easeInOut(duration: 0.45), value: songKey)
         .padding(.horizontal, 24)
-        .padding(.top, 8)
+        .padding(.top, 4)
+        .padding(.bottom, 12)
         .offset(x: headerShift)
         .opacity(1 - min(Double(abs(headerShift)) / 360, 0.7))
         .contentShape(Rectangle())
@@ -172,6 +220,7 @@ struct LirioView: View {
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: "次の曲") { music.next() }
         .accessibilityAction(named: "前の曲") { music.previous() }
+        .accessibilityAction(named: "曲の情報を隠す") { withAnimation(fold) { headerOpen = false } }
     }
 
     private var details: some View {
@@ -199,15 +248,26 @@ struct LirioView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Like Apple Music: the details follow the finger; let go far enough (or fast enough) and they slide out, the
-    /// song changes, and the new one's details slide in from the other side.
+    /// Like Apple Music: the details follow the finger sideways; let go far enough (or fast enough) and they slide out,
+    /// the song changes, and the new one's details slide in from the other side. A swipe up folds them away.
     private var headerSwipe: some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { value in
-                guard skipTask == nil, abs(value.translation.width) > abs(value.translation.height) else { return }
+                if headerAxis == nil {
+                    headerAxis = abs(value.translation.width) > abs(value.translation.height) ? .horizontal : .vertical
+                }
+                guard skipTask == nil, headerAxis == .horizontal else { return }
                 headerShift = value.translation.width
             }
             .onEnded { value in
+                let axis = headerAxis
+                headerAxis = nil
+                if axis == .vertical {
+                    if value.translation.height < -24 || value.predictedEndTranslation.height < -90 {
+                        withAnimation(fold) { headerOpen = false }
+                    }
+                    return
+                }
                 guard skipTask == nil else { return }
                 let dx = value.translation.width
                 let flung = value.predictedEndTranslation.width
@@ -234,21 +294,6 @@ struct LirioView: View {
             withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) { headerShift = 0 }
             skipTask = nil
         }
-    }
-
-    /// The small chevron that folds a panel away and brings it back.
-    private func handle(open: Binding<Bool>, openSymbol: String, closedSymbol: String, label: String) -> some View {
-        Button {
-            withAnimation(fold) { open.wrappedValue.toggle() }
-        } label: {
-            Image(systemName: open.wrappedValue ? openSymbol : closedSymbol)
-                .font(.system(size: 24, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.5))
-                .frame(width: 72, height: 26)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(open.wrappedValue ? "\(label)を隠す" : "\(label)を表示")
     }
 
     private var menu: some View {
@@ -355,6 +400,8 @@ struct LirioView: View {
                 ProgressView()
                     .tint(.white)
                     .controlSize(.large)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(insets)
             case .failed:
                 notice(symbol: "wifi.exclamationmark", title: "歌詞を読み込めませんでした", text: "インターネットに接続して、もう一度お試しください。", button: "もう一度") {
                     music.loadLyrics()
@@ -365,15 +412,22 @@ struct LirioView: View {
                 }
             case .loaded(let lyrics):
                 if lyrics.hasSynced {
-                    LirioSyncedLyrics(entries: LirioEntry.make(lyrics, duration: music.duration), music: music)
+                    LirioSyncedLyrics(entries: LirioEntry.make(lyrics, duration: music.duration), music: music, insets: insets)
                 } else {
-                    LirioPlainLyrics(text: lyrics.fullText)
+                    LirioPlainLyrics(text: lyrics.fullText, insets: insets)
                 }
             }
         }
     }
 
     private func notice(symbol: String, title: String, text: String, button: String? = nil, action: @escaping () -> Void = {}) -> some View {
+        noticeBody(symbol: symbol, title: title, text: text, button: button, action: action)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(insets)
+            .animation(fold, value: insets)
+    }
+
+    private func noticeBody(symbol: String, title: String, text: String, button: String?, action: @escaping () -> Void) -> some View {
         VStack(spacing: 14) {
             Image(systemName: symbol)
                 .font(.system(size: 40, weight: .regular))
@@ -429,50 +483,45 @@ struct LirioView: View {
     }
 }
 
-/// A thin seek bar with the time gone and left; it thickens while dragged and seeks on release.
+/// The seek bar, like Apple Music's: a rounded bar with the time gone and left. Touched, it grows taller and a little
+/// wider and the times brighten; drag along it and it seeks where it's let go. A drag that goes up or down is left to
+/// the panel (it folds), so the bar doesn't move.
 struct LirioScrubber: View {
     let music: GoMusic
     @State private var scrubbing: Double?
+    @State private var touching = false
+    @State private var axis: Axis?
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.25)) { context in
             let length = music.duration
             let time = scrubbing.map { $0 * length } ?? min(music.clockTime(at: context.date), length)
             let fraction = length > 0 ? min(max(time / length, 0), 1) : 0
-            VStack(spacing: 4) {
+            VStack(spacing: 6) {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.22))
-                        Capsule().fill(Color.white.opacity(scrubbing == nil ? 0.75 : 1))
+                        Capsule().fill(Color.white.opacity(touching ? 0.3 : 0.22))
+                        Capsule().fill(Color.white.opacity(touching ? 1 : 0.7))
                             .frame(width: geo.size.width * fraction)
                     }
-                    .frame(height: scrubbing == nil ? 4 : 9)
+                    .clipShape(Capsule())
+                    .frame(height: touching ? 14 : 7)
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { value in
-                                withAnimation(.smooth(duration: 0.2)) {
-                                    scrubbing = min(max(value.location.x / max(geo.size.width, 1), 0), 1)
-                                }
-                            }
-                            .onEnded { value in
-                                let target = min(max(value.location.x / max(geo.size.width, 1), 0), 1)
-                                music.seek(to: target * length)
-                                withAnimation(.smooth(duration: 0.2)) { scrubbing = nil }
-                            }
-                    )
+                    .gesture(drag(width: geo.size.width, length: length))
                 }
-                .frame(height: 22)
+                .frame(height: 26)
                 HStack {
                     Text(Self.format(time))
                     Spacer()
                     Text("-" + Self.format(max(length - time, 0)))
                 }
-                .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.55))
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                .foregroundStyle(.white.opacity(touching ? 0.95 : 0.5))
             }
+            .padding(.horizontal, touching ? -8 : 0)
         }
+        .animation(.smooth(duration: 0.22), value: touching)
         .accessibilityElement()
         .accessibilityLabel("再生位置")
         .accessibilityValue(Self.format(music.playbackTime))
@@ -480,6 +529,37 @@ struct LirioScrubber: View {
             let step: Double = direction == .increment ? 10 : -10
             music.seek(to: music.playbackTime + step)
         }
+    }
+
+    private func drag(width: CGFloat, length: Double) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                if axis == nil {
+                    let dx = abs(value.translation.width)
+                    let dy = abs(value.translation.height)
+                    if dy > 8, dy > dx {
+                        axis = .vertical
+                        touching = false
+                        scrubbing = nil
+                        return
+                    }
+                    if dx > 4 { axis = .horizontal }
+                }
+                guard axis != .vertical else { return }
+                touching = true
+                if axis == .horizontal {
+                    scrubbing = min(max(value.location.x / max(width, 1), 0), 1)
+                }
+            }
+            .onEnded { value in
+                let vertical = axis == .vertical
+                axis = nil
+                touching = false
+                scrubbing = nil
+                guard !vertical else { return }
+                let target = min(max(value.location.x / max(width, 1), 0), 1)
+                music.seek(to: target * length)
+            }
     }
 
     static func format(_ seconds: Double) -> String {
