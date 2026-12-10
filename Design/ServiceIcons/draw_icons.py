@@ -91,8 +91,23 @@ def noto(d):
         d.ellipse((right - 29, y - 29, right + 29, y + 29), fill=255)
 
 
+def lirio(d):
+    def bar(y, x0, x1, w, alpha):
+        d.line((x0, y, x1, y), fill=alpha, width=w)
+        d.ellipse((x0 - w / 2, y - w / 2, x0 + w / 2, y + w / 2), fill=alpha)
+        d.ellipse((x1 - w / 2, y - w / 2, x1 + w / 2, y + w / 2), fill=alpha)
+    bar(400, 320, 500, 42, 110)
+    bar(520, 320, 690, 66, 255)
+    bar(640, 320, 600, 42, 110)
+    bar(740, 320, 470, 42, 110)
+    d.ellipse((566, 370, 638, 430), fill=255)
+    d.rounded_rectangle((618, 290, 642, 402), 12, fill=255)
+    d.polygon([(630, 290), (690, 316), (690, 346), (630, 322)], fill=255)
+
+
 specs = {
     'Daito': {'bg': ('#FF8A80', '#E8384F'), 'glyph': ('#FF6B6B', '#D92D4C'), 'shadow': '#7A0018', 'back': (360, 170, 460, 560), 'tile': (200, 236, 624, 600, 120), 'draw': daito},
+    'Lirio': {'bg': ('#D58CFF', '#7A3CF0'), 'glyph': ('#B76BFF', '#6A2BE0'), 'shadow': '#3A0A7A', 'back': (360, 170, 460, 600), 'tile': (224, 230, 520, 640, 96), 'draw': lirio},
     'Noto': {'bg': ('#FFE66D', '#FFB300'), 'glyph': ('#FFC21A', '#F29400'), 'shadow': '#8A5A00', 'back': (360, 170, 460, 600), 'tile': (224, 230, 520, 640, 96), 'draw': noto},
 }
 

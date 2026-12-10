@@ -7,7 +7,7 @@ enum HomeRoute: Hashable {
 }
 
 enum HomeMode: String {
-    case calendar, todo, go, mo, notes, slides, subs, gallery, holder, noto
+    case calendar, todo, go, mo, notes, slides, subs, gallery, holder, noto, lirio
 }
 
 struct HomeView: View {
@@ -65,6 +65,8 @@ struct HomeView: View {
     private var isSlides: Bool { mode == HomeMode.slides.rawValue }
     /// Noto brings its own navigation, so it's laid over the calendar's like Slides.
     private var isNoto: Bool { mode == HomeMode.noto.rawValue }
+    /// Lirio fills the screen with its own dark look, laid over everything like Noto.
+    private var isLirio: Bool { mode == HomeMode.lirio.rawValue }
     /// Subscribes brings its own tabs and navigation too.
     private var isSubs: Bool { mode == HomeMode.subs.rawValue }
     /// Gallery and Holder are laid over everything too.
@@ -76,7 +78,7 @@ struct HomeView: View {
         holderSwap ? .opacity : .move(edge: .bottom).combined(with: .opacity)
     }
     /// Go, Planner and Notes bring their own bars; the calendar's toolbar and buttons stay out of them.
-    private var isOwnScreen: Bool { isGo || isMo || isNotes || isSlides || isNoto || isSubs || isGallery || isHolder }
+    private var isOwnScreen: Bool { isGo || isMo || isNotes || isSlides || isNoto || isLirio || isSubs || isGallery || isHolder }
 
     private var displayedMonth: Date {
         let id = page ?? 0
@@ -86,7 +88,7 @@ struct HomeView: View {
     /// The screen for the current mode; split out so the body type-checks in reasonable time.
     private var modeContent: some View {
         ZStack {
-            if isSlides || isNoto || isSubs || isGallery || isHolder {
+            if isSlides || isNoto || isLirio || isSubs || isGallery || isHolder {
                 Color(uiColor: .systemBackground)
             } else if isNotes {
                 NotesView {
@@ -170,6 +172,13 @@ struct HomeView: View {
                 }
             }
             .animation(.snappy(duration: 0.35), value: isNoto)
+            .overlay {
+                if isLirio {
+                    LirioView()
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.snappy(duration: 0.35), value: isLirio)
             .overlay {
                 if isSubs {
                     SubsView {
@@ -514,7 +523,7 @@ struct HomeView: View {
     @ViewBuilder
     private var toastLayer: some View {
         // Mo shows the toast above its own tab bar.
-        if let toast = toasts.current, !isMo, !isNotes, !isSlides, !isNoto, !isSubs, !isGallery, !isHolder {
+        if let toast = toasts.current, !isMo, !isNotes, !isSlides, !isNoto, !isLirio, !isSubs, !isGallery, !isHolder {
             UndoToastView(toast: toast) { toasts.performUndo() }
                 .padding(.horizontal, isTodo ? 20 : 20 + 56 + 10)
                 .padding(.bottom, isTodo ? 20 + 56 + 12 : 20)

@@ -2,7 +2,7 @@ import Foundation
 
 enum AppInfo {
     static let name = "QYOBI"
-    static let summary = "QYOBI は、カレンダー（Daito）・スライド・ノート・ToDo・お金・サブスク・写真・メモと Pokéloot をひとつにまとめたアプリです。予定は Appleのカレンダーと自動で同期されます。"
+    static let summary = "QYOBI は、カレンダー（Daito）・スライド・ノート・ToDo・お金・サブスク・写真・メモ・歌詞と Pokéloot をひとつにまとめたアプリです。予定は Appleのカレンダーと自動で同期されます。"
     static let repositoryURL = URL(string: "https://github.com/ffuime/withdays")!
 
     static var version: String {
@@ -23,6 +23,12 @@ enum AppInfo {
 
     /// Newest first. Add an entry here with each release.
     static let changelog: [Release] = [
+        Release(version: "1.37.0", date: "2026.12.10", notes: [
+            "新しいツール「Lirio」：ミュージックで再生中の曲の歌詞（LRCLIB）を、ぼかしたジャケットの上に曲に合わせて表示。単語ごとの時刻がある歌詞は単語ごとに光る。行のタップでその位置へ、間奏は「• • •」で",
+            "Lirio：曲の情報と操作パネル（シークバー・前へ・再生／一時停止・次へ）はそれぞれ折りたためる。背景はジャケットと動く色から選べる。曲ごとに歌詞のタイミングを0.1秒ずつ調整",
+            "Lirio：歌詞を入れて曲を流しながら、行ごと・単語ごとにマークして LRC を作れる（5秒戻る・取り消し・間奏の印・録り直し・微調整）。書き出しと LRCLIB への投稿にも対応",
+            "ミュージックに自分で入れた歌詞（端末にある曲）も表示。自作の LRC は Go の歌詞表示でも使われる",
+        ]),
         Release(version: "1.36.0", date: "2026.12.10", notes: [
             "アプリの名前を QYOBI に。ツールの名前と並びを Daito（カレンダー）・Forma・Dott・Listo・Go・Fince・Subio・Picta・Noto に",
             "新しいツール「Noto」：書式・チェックリストなどのリスト・インデント・写真・書類のスキャン・ファイル添付つきのメモ。階層フォルダ、ピン留め、Face ID でのロック、最近削除した項目（7日間）",

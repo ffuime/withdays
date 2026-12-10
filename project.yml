@@ -7,7 +7,7 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: "1.36.0"
+    MARKETING_VERSION: "1.37.0"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
   # Release is built for size: optimised for size, symbols stripped from the binaries (CI builds with
@@ -59,7 +59,7 @@ targets:
         NSLocationWhenInUseUsageDescription: Goで最寄り駅から電車の時刻を調べるために使います。
         NSCameraUsageDescription: Dott・Notoで書類をスキャンし、Notoで写真を撮って貼り付け、Pictaで写真を撮るために使います。
         NSFaceIDUsageDescription: Pictaのロックしたアルバムと、Notoのロックしたメモを開くために使います。
-        NSAppleMusicUsageDescription: Goで再生中の曲と歌詞を表示し、再生・一時停止・スキップ・シャッフルを操作するために使います。
+        NSAppleMusicUsageDescription: GoとLirioで再生中の曲と歌詞を表示し、再生・一時停止・スキップ・シャッフル・再生位置の変更を操作するために使います。
         NSPhotoLibraryAddUsageDescription: Formaで書き出したスライドの画像や、Pictaの写真、Pokélootのポケモンのカードを写真に保存するために使います。
         # Notes are kept in Documents and shown in the Files app.
         UIFileSharingEnabled: true

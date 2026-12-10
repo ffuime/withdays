@@ -18,6 +18,7 @@ struct WithDaysService: Identifiable, Hashable {
         WithDaysService(mode: .subs, name: "Subio", summary: "サブスクの支払いと更新日をまとめて管理", icon: "ServiceIconSubs"),
         WithDaysService(mode: .gallery, name: "Picta", summary: "写真をアルバムで整理。ロックもできる", icon: "ServiceIconGallery"),
         WithDaysService(mode: .noto, name: "Noto", summary: "書式・チェックリスト・添付つきのメモ", icon: "ServiceIconNoto"),
+        WithDaysService(mode: .lirio, name: "Lirio", summary: "再生中の曲の歌詞を、曲に合わせて表示", icon: "ServiceIconLirio"),
     ]
 }
 
