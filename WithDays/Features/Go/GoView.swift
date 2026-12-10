@@ -68,7 +68,7 @@ struct GoView: View {
         // after the screen's gestures, so a touch on the row goes to the row alone (holding it never opens the presets).
         .overlay(alignment: .bottom) {
             if music.visible {
-                GoMusicBar(music: music, width: width * 2 / 3)
+                GoMusicBar(music: music, width: width * 0.82)
                     .padding(.bottom, 56)
                     .transition(.opacity)
             }

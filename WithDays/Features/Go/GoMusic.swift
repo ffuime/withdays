@@ -18,6 +18,31 @@ final class GoMusic {
     private(set) var shuffleOn = false
     /// Changes on each skip, shuffle toggle and long-press shuffle, for a light haptic.
     private(set) var haptic = 0
+    /// The song playing, as the lyrics are looked up for it.
+    private(set) var song: GoSong?
+    private(set) var lyrics: LyricsState = .none
+    /// Showing the synced lyrics in place of the title and artist.
+    var showsLyrics = false
+    private var lyricsTask: Task<Void, Never>?
+
+    enum LyricsState: Equatable {
+        case none
+        case loading
+        case unavailable
+        case failed
+        case loaded(GoLyrics)
+
+        var value: GoLyrics? {
+            if case .loaded(let lyrics) = self { return lyrics }
+            return nil
+        }
+    }
+
+    /// Where the player is in the song, in seconds: read from the player each time, not counted by a timer.
+    var playbackTime: Double {
+        let time = player.currentPlaybackTime
+        return time.isFinite ? time : 0
+    }
 
     /// Shown only with access to the library and something to play.
     var visible: Bool { authorized && hasItem }
@@ -56,14 +81,47 @@ final class GoMusic {
         authorized = MPMediaLibrary.authorizationStatus() == .authorized
         guard authorized, let item = player.nowPlayingItem else {
             hasItem = false
+            setSong(nil)
             return
         }
         hasItem = true
         title = item.title ?? ""
         artist = item.artist ?? ""
-        artwork = item.artwork?.image(at: CGSize(width: 144, height: 144))
+        artwork = item.artwork?.image(at: CGSize(width: 288, height: 288))
         isPlaying = player.playbackState == .playing
         shuffleOn = player.shuffleMode != .off
+        setSong(GoSong(id: item.persistentID, title: title, artist: artist, album: item.albumTitle ?? "", duration: item.playbackDuration))
+    }
+
+    /// A new song drops the old one's lyrics at once (they never show over the new song) and looks up its own.
+    private func setSong(_ next: GoSong?) {
+        guard next != song else { return }
+        song = next
+        lyricsTask?.cancel()
+        lyrics = .none
+        showsLyrics = false
+        guard next != nil else { return }
+        loadLyrics()
+    }
+
+    /// Looks the lyrics up again after a failure.
+    func loadLyrics() {
+        guard let song, !song.title.isEmpty else {
+            lyrics = .unavailable
+            return
+        }
+        lyricsTask?.cancel()
+        lyrics = .loading
+        lyricsTask = Task { [weak self] in
+            let result: LyricsState
+            do {
+                result = try await LRCLIB.lyrics(for: song).map(LyricsState.loaded) ?? .unavailable
+            } catch {
+                result = .failed
+            }
+            guard !Task.isCancelled, let self, self.song == song else { return }
+            self.lyrics = result
+        }
     }
 
     /// Returns whether it plays now.
@@ -109,37 +167,45 @@ final class GoMusic {
 }
 
 /// Go's music row, laid over the bottom of the screen: artwork (tap: play / pause), title over artist (scrolling when
-/// too long) and shuffle. Holding the row shuffles the current queue. Plain, with no box behind it.
+/// too long) or the synced lyrics in their place, and the lyrics button. Holding the row shuffles the current queue.
+/// Plain, with no box behind it.
 struct GoMusicBar: View {
-    let music: GoMusic
+    @Bindable var music: GoMusic
     let width: CGFloat
 
     /// The play or pause symbol shown for a moment over the artwork after a tap.
     @State private var flash: String?
     @State private var flashTask: Task<Void, Never>?
+    @State private var showSheet = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    static let artworkSize: CGFloat = 48
-    /// Shuffle off: grey.
-    private static let shuffleOff = Color(uiColor: .systemGray)
+    static let artworkSize: CGFloat = 56
+    /// Two lines of lyrics fit here, so switching never changes the row's height.
+    private static let textHeight: CGFloat = 44
+
+    private var syncedShown: Bool { music.showsLyrics && (music.lyrics.value?.hasSynced ?? false) }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 14) {
             artwork
-            VStack(alignment: .leading, spacing: 2) {
-                MarqueeText(text: music.title, font: .system(size: 15, weight: .semibold), color: .primary)
-                MarqueeText(text: music.artist, font: .system(size: 13, weight: .regular), color: .secondary)
+            ZStack(alignment: .leading) {
+                if syncedShown, let lyrics = music.lyrics.value {
+                    GoLyricLine(music: music, lyrics: lyrics)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                        .contentShape(Rectangle())
+                        .onTapGesture { showSheet = true }
+                } else {
+                    VStack(alignment: .leading, spacing: 2) {
+                        MarqueeText(text: music.title, font: .system(size: 16, weight: .semibold), color: .primary)
+                        MarqueeText(text: music.artist, font: .system(size: 14, weight: .regular), color: .secondary)
+                    }
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
             }
-            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-            Button(action: music.toggleShuffle) {
-                Image(systemName: "shuffle")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(music.shuffleOn ? GoView.goBlue : Self.shuffleOff)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("シャッフル")
-            .accessibilityValue(music.shuffleOn ? "オン" : "オフ")
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: Self.textHeight, maxHeight: Self.textHeight, alignment: .leading)
+            .clipped()
+            .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: syncedShown)
+            lyricsButton
         }
         // Always this wide, however long the title: what doesn't fit fades and scrolls.
         .frame(width: width)
@@ -155,10 +221,54 @@ struct GoMusicBar: View {
         .onLongPressGesture(minimumDuration: 0.5) { music.shuffleQueue() }
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: "シャッフル再生") { music.shuffleQueue() }
+        .sheet(isPresented: $showSheet) {
+            GoLyricsSheet(music: music)
+        }
+    }
+
+    /// Lyrics: off while they're looked up or when there are none; retries after a failure. With synced lyrics it
+    /// switches the row; with only the plain text it opens the full lyrics.
+    private var lyricsButton: some View {
+        Button {
+            switch music.lyrics {
+            case .failed:
+                music.loadLyrics()
+            case .loaded(let lyrics):
+                if lyrics.hasSynced {
+                    music.showsLyrics.toggle()
+                } else {
+                    showSheet = true
+                }
+            default:
+                break
+            }
+        } label: {
+            ZStack {
+                switch music.lyrics {
+                case .loading:
+                    ProgressView()
+                        .controlSize(.small)
+                case .failed:
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                default:
+                    Image(systemName: music.showsLyrics && syncedShown ? "quote.bubble.fill" : "quote.bubble")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(music.lyrics.value == nil ? Color(uiColor: .systemGray3) : (syncedShown ? GoView.goBlue : Color.primary))
+                }
+            }
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!(music.lyrics.value != nil || music.lyrics == .failed))
+        .accessibilityLabel(music.lyrics == .failed ? "歌詞をもう一度読み込む" : "歌詞")
+        .accessibilityValue(music.lyrics == .loading ? "読み込み中" : (music.lyrics.value == nil ? "歌詞なし" : ""))
     }
 
     private var artwork: some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         return Group {
             if let image = music.artwork {
                 Image(uiImage: image)
@@ -168,7 +278,7 @@ struct GoMusicBar: View {
                 ZStack {
                     Color(uiColor: .secondarySystemFill)
                     Image(systemName: "music.note")
-                        .font(.system(size: 20, weight: .medium))
+                        .font(.system(size: 22, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -180,7 +290,7 @@ struct GoMusicBar: View {
                 ZStack {
                     shape.fill(Color.black.opacity(0.35))
                     Image(systemName: flash)
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(.system(size: 22, weight: .semibold))
                         .foregroundStyle(.white)
                 }
                 .transition(.opacity)
@@ -204,6 +314,88 @@ struct GoMusicBar: View {
             guard !Task.isCancelled else { return }
             withAnimation(.easeIn(duration: 0.25)) { flash = nil }
         }
+    }
+}
+
+/// The line being sung, read from the player's position several times a second: right after a seek, still while
+/// paused. At most two lines; longer ones shrink to fit.
+struct GoLyricLine: View {
+    let music: GoMusic
+    let lyrics: GoLyrics
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.2)) { _ in
+            let index = lyrics.lineIndex(at: music.playbackTime + 0.15)
+            let text = index.map { lyrics.synced[$0].text } ?? ""
+            Text(text.isEmpty ? "♪" : text)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+                .minimumScaleFactor(0.55)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .id(index ?? -1)
+                .transition(reduceMotion ? .opacity : .asymmetric(
+                    insertion: .move(edge: .bottom).combined(with: .opacity),
+                    removal: .move(edge: .top).combined(with: .opacity)
+                ))
+                .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: index)
+        }
+        .accessibilityLabel("歌詞")
+    }
+}
+
+/// The whole lyrics, for songs without synced ones (or from the synced line): artwork, title and artist on top.
+struct GoLyricsSheet: View {
+    let music: GoMusic
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    HStack(spacing: 14) {
+                        Group {
+                            if let image = music.artwork {
+                                Image(uiImage: image).resizable().scaledToFill()
+                            } else {
+                                Color(uiColor: .secondarySystemFill)
+                            }
+                        }
+                        .frame(width: 72, height: 72)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(music.title)
+                                .font(.headline)
+                            Text(music.artist)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    if let lyrics = music.lyrics.value {
+                        Text(lyrics.fullText)
+                            .font(.body)
+                            .lineSpacing(6)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    Text("歌詞：LRCLIB")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(20)
+            }
+            .navigationTitle("歌詞")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    CloseToolbarButton { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 }
 

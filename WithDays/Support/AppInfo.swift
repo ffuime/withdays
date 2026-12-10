@@ -23,6 +23,14 @@ enum AppInfo {
 
     /// Newest first. Add an entry here with each release.
     static let changelog: [Release] = [
+        Release(version: "1.36.0", date: "2026.12.10", notes: [
+            "アプリの名前を QYOBI に。ツールの名前と並びを Daito（カレンダー）・Forma・Dott・Listo・Go・Fince・Subio・Picta・Noto に",
+            "新しいツール「Noto」：書式・チェックリストなどのリスト・インデント・写真・書類のスキャン・ファイル添付つきのメモ。階層フォルダ、ピン留め、Face ID でのロック、最近削除した項目（7日間）",
+            "Go：再生中の曲の歌詞（LRCLIB）。同期歌詞は曲名の場所に再生位置に合わせて表示、同期のない歌詞は全文のシートで。再生エリアを少し広く",
+            "Pokéloot：レギュレーションM-Dのポケモンのアイコンを Champions のものに。使用率に出てくる新しいもちもの・わざ（ヒードラナイト、こだわりハチマキ、にぎりつぶすなど）が表示されない問題を修正",
+            "サイドバーの一覧の開閉をなめらかに（視差効果を減らす設定にも対応）。Daito の新しいアイコン",
+            "tooc を削除",
+        ]),
         Release(version: "1.35.0", date: "2026.11.29", notes: [
             "Pokéloot（PokéFire・PokéStats・PokéData・PokéBox）を WithDays に統合。アイコンは Pokéloot のものに",
             "どのサービスでも左上のボタンでサイドバーを開き、Pokéloot と WithDays のすべての画面を切り替えられるように。見出しのタップで一覧をたためる",
