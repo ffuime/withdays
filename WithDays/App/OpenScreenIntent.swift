@@ -3,7 +3,7 @@ import Foundation
 
 /// The tools inside QYOBI, for the ショートカット app and Siri. Raw values stay as they were, so saved shortcuts keep working.
 enum WithDaysScreen: String, AppEnum {
-    case calendar, slides, notes, todo, go, planner, subscribes, gallery, holder, noto, lirio
+    case calendar, slides, notes, todo, go, planner, subscribes, gallery, holder, noto, lirio, fulicc
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "アプリ"
 
@@ -19,6 +19,7 @@ enum WithDaysScreen: String, AppEnum {
         .holder: DisplayRepresentation(title: "Holder", image: .init(systemName: "rectangle.portrait.on.rectangle.portrait")),
         .noto: DisplayRepresentation(title: "Noto", image: .init(systemName: "note.text")),
         .lirio: DisplayRepresentation(title: "Lirio", image: .init(systemName: "quote.bubble")),
+        .fulicc: DisplayRepresentation(title: "Fulicc", image: .init(systemName: "keyboard")),
     ]
 
     var mode: HomeMode {
@@ -34,13 +35,14 @@ enum WithDaysScreen: String, AppEnum {
         case .holder: .holder
         case .noto: .noto
         case .lirio: .lirio
+        case .fulicc: .fulicc
         }
     }
 }
 
 struct OpenScreenIntent: AppIntent {
     static let title: LocalizedStringResource = "QYOBIのツールを開く"
-    static let description = IntentDescription("Daito・Forma・Dott・Listo・Go・Fince・Subio・Picta・Noto・Lirio を直接開きます。")
+    static let description = IntentDescription("Daito・Forma・Dott・Listo・Go・Fince・Subio・Picta・Noto・Lirio・Fulicc を直接開きます。")
     static let openAppWhenRun: Bool = true
 
     @Parameter(title: "アプリ")

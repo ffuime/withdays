@@ -105,9 +105,25 @@ def lirio(d):
     d.polygon([(630, 290), (690, 316), (690, 346), (630, 322)], fill=255)
 
 
+def fulicc(d):
+    size, gap = 104, 28
+    x0, y0 = 300, 372
+    for row in range(3):
+        for col in range(3):
+            x = x0 + col * (size + gap)
+            y = y0 + row * (size + gap)
+            lit = row == 1 and col == 1
+            d.rounded_rectangle((x, y, x + size, y + size), 26, fill=255 if lit else 110)
+    cx = x0 + size + gap + size / 2
+    top = y0 + size + gap
+    d.polygon([(cx, top - 96), (cx - 34, top - 50), (cx + 34, top - 50)], fill=255)
+    d.line((cx, top - 54, cx, top - 6), fill=255, width=22)
+
+
 specs = {
     'Daito': {'bg': ('#FF8A80', '#E8384F'), 'glyph': ('#FF6B6B', '#D92D4C'), 'shadow': '#7A0018', 'back': (360, 170, 460, 560), 'tile': (200, 236, 624, 600, 120), 'draw': daito},
     'Lirio': {'bg': ('#D58CFF', '#7A3CF0'), 'glyph': ('#B76BFF', '#6A2BE0'), 'shadow': '#3A0A7A', 'back': (360, 170, 460, 600), 'tile': (224, 230, 520, 640, 96), 'draw': lirio},
+    'Fulicc': {'bg': ('#7FD6FF', '#3A6BF0'), 'glyph': ('#5FB8FF', '#2F55E0'), 'shadow': '#0B2A7A', 'back': (360, 170, 460, 600), 'tile': (224, 230, 520, 640, 96), 'draw': fulicc},
     'Noto': {'bg': ('#FFE66D', '#FFB300'), 'glyph': ('#FFC21A', '#F29400'), 'shadow': '#8A5A00', 'back': (360, 170, 460, 600), 'tile': (224, 230, 520, 640, 96), 'draw': noto},
 }
 

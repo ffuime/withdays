@@ -7,7 +7,7 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: "1.37.0"
+    MARKETING_VERSION: "1.38.0"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
   # Release is built for size: optimised for size, symbols stripped from the binaries (CI builds with
@@ -27,6 +27,11 @@ settings:
 packages:
   SlidesFeature:
     path: SlidesFeature
+  # Fulicc's kana-kanji converter (MIT), without its bundled dictionary: QYOBI downloads that into the App Group.
+  # Pinned: 0.x minors can change the API.
+  AzooKeyKanaKanjiConverter:
+    url: https://github.com/azooKey/AzooKeyKanaKanjiConverter
+    exactVersion: 0.11.2
 
 targets:
   WithDays:
@@ -36,6 +41,8 @@ targets:
       - path: WithDays
       # Pokéloot (PokéFire, PokéStats, PokéData, PokéBox): its code, images and game data.
       - path: Pokeloot
+      # Fulicc's settings keys and shared storage, shared with the keyboard through the App Group.
+      - path: Fulicc/Shared
     info:
       path: WithDays/Info.plist
       properties:
@@ -79,6 +86,7 @@ targets:
     dependencies:
       - target: WithDaysWidget
       - target: SubsReport
+      - target: Fulicc
       - package: SlidesFeature
     settings:
       base:
@@ -121,6 +129,43 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: NO
         SKIP_INSTALL: YES
+        CODE_SIGN_STYLE: Automatic
+
+  # Fulicc: QYOBI's Japanese flick keyboard (azooKey's converter). Its settings live in QYOBI.
+  Fulicc:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Fulicc
+        excludes:
+          - Info.plist
+    info:
+      path: Fulicc/Info.plist
+      properties:
+        CFBundleDisplayName: Fulicc
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: ja
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.keyboard-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).FuliccViewController
+          NSExtensionAttributes:
+            IsASCIICapable: false
+            PrefersRightToLeft: false
+            PrimaryLanguage: ja-JP
+            RequestsOpenAccess: true
+    dependencies:
+      - package: AzooKeyKanaKanjiConverter
+        product: KanaKanjiConverterModule
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ffuime.withdays.fulicc
+        PRODUCT_NAME: Fulicc
+        CODE_SIGN_ENTITLEMENTS: Entitlements/Fulicc.entitlements
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
         CODE_SIGN_STYLE: Automatic
 
   # Subscribes' Screen Time report: this month's time in a subscription's app.

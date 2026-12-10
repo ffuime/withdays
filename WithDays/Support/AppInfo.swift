@@ -2,7 +2,7 @@ import Foundation
 
 enum AppInfo {
     static let name = "QYOBI"
-    static let summary = "QYOBI は、カレンダー（Daito）・スライド・ノート・ToDo・お金・サブスク・写真・メモ・歌詞と Pokéloot をひとつにまとめたアプリです。予定は Appleのカレンダーと自動で同期されます。"
+    static let summary = "QYOBI は、カレンダー（Daito）・スライド・ノート・ToDo・お金・サブスク・写真・メモ・歌詞・キーボードと Pokéloot をひとつにまとめたアプリです。予定は Appleのカレンダーと自動で同期されます。"
     static let repositoryURL = URL(string: "https://github.com/ffuime/withdays")!
 
     static var version: String {
@@ -23,6 +23,11 @@ enum AppInfo {
 
     /// Newest first. Add an entry here with each release.
     static let changelog: [Release] = [
+        Release(version: "1.38.0", date: "2026.12.11", notes: [
+            "新しいツール「Fulicc」：フリック入力の日本語キーボード。かな（あかさ／たなは／まやら／小゛゜わ、。?!）・英字・数字のフリック配列と、azooKey の変換エンジンによるかな漢字変換",
+            "Fulicc：⌫ の左フリックでカーソルより前を全部削除（取り消せる）、空白の左フリックで全角空白、入力中は空白が「次候補」、改行は入力欄に合わせて「検索」「送信」などに。入力していないときは候補の欄を左右にドラッグしてカーソル移動、右端で閉じる",
+            "Fulicc：辞書はアプリの中からダウンロード（IPA は大きくならない）。テーマ（システム／ライト／ダーク）、フリック感度、キーの高さ、学習・触覚・キー音を設定できる",
+        ]),
         Release(version: "1.37.0", date: "2026.12.10", notes: [
             "新しいツール「Lirio」：ミュージックで再生中の曲の歌詞（LRCLIB）を、ぼかしたジャケットの上に曲に合わせて表示。単語ごとの時刻がある歌詞は単語ごとに光る。行のタップでその位置へ、間奏は「• • •」で",
             "Lirio：曲の情報と操作パネル（シークバー・前へ・再生／一時停止・次へ）はそれぞれ折りたためる。背景はジャケットと動く色から選べる。曲ごとに歌詞のタイミングを0.1秒ずつ調整",
