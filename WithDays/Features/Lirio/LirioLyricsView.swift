@@ -34,17 +34,37 @@ struct LirioEntry: Identifiable, Equatable {
     }
 }
 
-/// What the synced lyrics keep between frames without redrawing anything: where each row is in the content, and the
-/// last place the scroll was sent to.
+/// What the synced lyrics keep between frames without redrawing anything: where each row is in the content, the last
+/// place the scroll was sent to, and the wave that carries the rows to a new line.
 private final class LirioFollow {
     var tops: [Int: CGFloat] = [:]
     var followed: CGFloat = -1_000_000
+    var line = Int.min
     var placed = false
+    /// How far each row was drawn from its place when the wave started; each closes the gap a little later than the
+    /// row above it.
+    var from: [CGFloat] = []
+    var start = Date.distantPast
+
+    /// Critically damped: quick, with no bounce. 0 at the start, about 1 after `4.6 / rate` seconds.
+    static func settle(_ seconds: Double, rate: Double) -> Double {
+        guard seconds > 0 else { return 0 }
+        let x = rate * seconds
+        return 1 - (1 + x) * exp(-x)
+    }
+
+    func shift(_ row: Int, line: Int, at date: Date, reduceMotion: Bool) -> CGFloat {
+        guard row < from.count else { return 0 }
+        let delay = reduceMotion ? 0 : Double(min(max(row - line + 1, 0), 8)) * 0.045
+        let p = Self.settle(date.timeIntervalSince(start) - delay, rate: reduceMotion ? 14 : 9)
+        return from[row] * CGFloat(1 - p)
+    }
 }
 
 /// The synced lyrics, Apple Music style, in a real scroll view: the line being sung large and bright at a fixed place
-/// near the top (the same whether the panels are open or not), the others dimmed and blurred; each change of line
-/// scrolls smoothly to it. Word-synced lines light up word by word; pauses show breathing dots only while they last.
+/// near the top (the same whether the panels are open or not), the others dimmed and blurred. Moving on to the next
+/// line, the rows rise in a wave, each a moment after the one above; a jump further away (a tap on a distant line, a
+/// seek) scrolls there smoothly. Word-synced lines light up word by word; pauses show breathing dots only while they last.
 /// Tap a line to play from it; scroll to look around (it comes back after a moment).
 struct LirioSyncedLyrics: View {
     let entries: [LirioEntry]
@@ -56,6 +76,9 @@ struct LirioSyncedLyrics: View {
     @State private var manual = false
     @State private var returnTask: Task<Void, Never>?
     @State private var follow = LirioFollow()
+    /// True while a wave is moving the rows, so each is redrawn every frame.
+    @State private var waving = false
+    @State private var waveTask: Task<Void, Never>?
     /// The row just tapped: it dips and springs back with a soft highlight behind it, like Apple Music.
     @State private var pressed: Int?
     @State private var pressTask: Task<Void, Never>?
@@ -101,28 +124,31 @@ struct LirioSyncedLyrics: View {
         .onDisappear {
             returnTask?.cancel()
             pressTask?.cancel()
+            waveTask?.cancel()
         }
     }
 
     private func row(_ entry: LirioEntry) -> some View {
         let distance = current < 0 ? entry.id + 1 : entry.id - current
-        return TimelineView(.animation(minimumInterval: music.isPlaying ? nil : 0.25, paused: distance != 0)) { context in
+        let line = max(current, 0)
+        return TimelineView(.animation(minimumInterval: music.isPlaying || waving ? nil : 0.25, paused: distance != 0 && !waving)) { context in
             LirioLineView(
                 entry: entry,
                 distance: distance,
                 time: distance == 0 ? music.clockTime(at: context.date) + music.lyricsOffset : 0,
                 sharp: manual || reduceMotion
             )
+            .background {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.white.opacity(pressed == entry.id ? 0.12 : 0))
+                    .padding(.horizontal, -14)
+                    .padding(.vertical, -8)
+            }
+            .scaleEffect(pressed == entry.id ? 0.95 : 1, anchor: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture { tap(entry) }
+            .offset(y: waving ? follow.shift(entry.id, line: line, at: context.date, reduceMotion: reduceMotion) : 0)
         }
-        .background {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.white.opacity(pressed == entry.id ? 0.12 : 0))
-                .padding(.horizontal, -14)
-                .padding(.vertical, -8)
-        }
-        .scaleEffect(pressed == entry.id ? 0.95 : 1, anchor: .leading)
-        .contentShape(Rectangle())
-        .onTapGesture { tap(entry) }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.space)).minY } action: { follow.tops[entry.id] = $0 }
     }
 
@@ -137,7 +163,11 @@ struct LirioSyncedLyrics: View {
             if !manual, let top = follow.tops[max(line, 0)] {
                 let target = max(top - Self.anchor, 0)
                 if abs(target - follow.followed) > 0.5 {
-                    if follow.placed {
+                    let near = follow.placed && follow.followed > -1_000 && abs(max(line, 0) - follow.line) <= 2
+                    if near {
+                        wave(to: target, line: max(line, 0))
+                    } else if follow.placed {
+                        endWave()
                         withAnimation(reduceMotion ? .easeInOut(duration: 0.25) : .spring(response: 0.62, dampingFraction: 0.92)) {
                             position.scrollTo(y: target)
                         }
@@ -146,10 +176,39 @@ struct LirioSyncedLyrics: View {
                         follow.placed = true
                     }
                     follow.followed = target
+                    follow.line = max(line, 0)
                 }
             }
             try? await Task.sleep(for: .milliseconds(30))
         }
+    }
+
+    /// The original line change: the scroll jumps to the new line at once, and each row is drawn where it was and
+    /// glides up to its place, the rows below the line a moment later each, like a wave.
+    private func wave(to target: CGFloat, line: Int) {
+        let now = Date()
+        let delta = target - follow.followed
+        let rows = entries.indices.map { (waving ? follow.shift($0, line: line, at: now, reduceMotion: reduceMotion) : 0) + delta }
+        follow.from = rows
+        follow.start = now
+        var jump = Transaction()
+        jump.disablesAnimations = true
+        withTransaction(jump) {
+            position.scrollTo(y: target)
+            waving = true
+        }
+        waveTask?.cancel()
+        waveTask = Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            endWave()
+        }
+    }
+
+    private func endWave() {
+        waveTask?.cancel()
+        follow.from = []
+        if waving { waving = false }
     }
 
     private func index(at time: Double) -> Int {
