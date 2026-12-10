@@ -99,9 +99,12 @@ struct LirioSyncedLyrics: View {
     @State private var busyTask: Task<Void, Never>?
     @State private var returnTask: Task<Void, Never>?
     @State private var scroll = LirioScroll()
+    /// The row just tapped: it dips and springs back with a soft highlight behind it, like Apple Music.
+    @State private var pressed: Int?
+    @State private var pressTask: Task<Void, Never>?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    static let spacing: CGFloat = 20
+    static let spacing: CGFloat = 32
     /// Where the line being sung sits, from the top of the lyrics.
     private static let anchor: CGFloat = 70
     private static let rowRate: Double = 9
@@ -196,14 +199,33 @@ struct LirioSyncedLyrics: View {
                     sharp: manual || reduceMotion
                 )
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[entry.id] = $0 }
+                .background {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(Color.white.opacity(pressed == entry.id ? 0.12 : 0))
+                        .padding(.horizontal, -14)
+                        .padding(.vertical, -8)
+                }
+                .scaleEffect(pressed == entry.id ? 0.95 : 1, anchor: .leading)
                 .contentShape(Rectangle())
-                .onTapGesture { play(from: entry) }
+                .onTapGesture { tap(entry) }
                 .offset(y: y)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 28)
         .frame(width: size.width, height: size.height, alignment: .topLeading)
+    }
+
+    private func tap(_ entry: LirioEntry) {
+        guard !entry.isInterlude else { return }
+        pressTask?.cancel()
+        withAnimation(.easeOut(duration: 0.09)) { pressed = entry.id }
+        play(from: entry)
+        pressTask = Task {
+            try? await Task.sleep(for: .milliseconds(110))
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.55)) { pressed = nil }
+        }
     }
 
     private func play(from entry: LirioEntry) {

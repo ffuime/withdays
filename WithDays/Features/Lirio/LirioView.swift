@@ -10,8 +10,9 @@ extension LirioCustom: Identifiable {
 struct LirioView: View {
     @State private var music = GoMusic(artworkSize: 600)
     @AppStorage("lirioBackground") private var backgroundStyle = LirioBackground.Style.artwork.rawValue
-    @AppStorage("lirioHeaderOpen") private var headerOpen = true
-    @AppStorage("lirioControlsOpen") private var controlsOpen = true
+    /// Kept in @State (saved on change): a change to @AppStorage doesn't carry the fold's animation.
+    @State private var headerOpen = UserDefaults.standard.object(forKey: "lirioHeaderOpen") as? Bool ?? true
+    @State private var controlsOpen = UserDefaults.standard.object(forKey: "lirioControlsOpen") as? Bool ?? true
     @State private var access = MPMediaLibrary.authorizationStatus()
     @State private var custom: LirioCustom?
     @State private var exportURL: URL?
@@ -66,6 +67,8 @@ struct LirioView: View {
             }
         }
         .onChange(of: music.song) { _, _ in refreshCustom() }
+        .onChange(of: headerOpen) { _, open in UserDefaults.standard.set(open, forKey: "lirioHeaderOpen") }
+        .onChange(of: controlsOpen) { _, open in UserDefaults.standard.set(open, forKey: "lirioControlsOpen") }
         .onReceive(NotificationCenter.default.publisher(for: LirioStore.didChange)) { _ in refreshCustom() }
         .fullScreenCover(isPresented: $editing) {
             if let song = music.song {
@@ -122,7 +125,7 @@ struct LirioView: View {
             VStack(spacing: 0) {
                 if headerOpen {
                     header
-                        .transition(.opacity.combined(with: .offset(y: -18)))
+                        .transition(.move(edge: .top).combined(with: .opacity))
                 }
                 handle(open: $headerOpen, openSymbol: "chevron.compact.up", closedSymbol: "chevron.compact.down", label: "曲の情報")
             }
@@ -132,7 +135,7 @@ struct LirioView: View {
                 handle(open: $controlsOpen, openSymbol: "chevron.compact.down", closedSymbol: "chevron.compact.up", label: "操作パネル")
                 if controlsOpen {
                     controls
-                        .transition(.opacity.combined(with: .offset(y: 18)))
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomInset = $0 }
