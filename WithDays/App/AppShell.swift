@@ -20,6 +20,8 @@ final class AppShell {
     /// The WithDays screen showing (HomeView keeps it current), for the sidebar's highlight.
     var withDaysMode = UserDefaults.standard.string(forKey: SettingsKey.homeMode) ?? HomeMode.calendar.rawValue
     var drawerOpen = false
+    /// Lirio is on screen: the whole app goes dark, so the status bar is white over its artwork.
+    var showsLirio: Bool { app == .withDays && withDaysMode == HomeMode.lirio.rawValue }
     var dragX: CGFloat = 0
     var dragging = false
     var drawerWidth: CGFloat = 320

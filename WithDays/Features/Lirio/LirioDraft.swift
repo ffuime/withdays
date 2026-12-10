@@ -158,6 +158,33 @@ final class LirioDraft {
         marks += 1
     }
 
+    /// The marking point before `point` (the word before, or the line before), pauses skipped.
+    private func point(before point: Pointer) -> Pointer? {
+        if wordMode, point.word > 0, lines.indices.contains(point.line) {
+            return Pointer(line: point.line, word: point.word - 1)
+        }
+        var line = min(point.line, lines.count) - 1
+        while line >= 0, lines[line].interlude { line -= 1 }
+        guard line >= 0 else { return nil }
+        return Pointer(line: line, word: wordMode ? max(lines[line].segments.count - 1, 0) : 0)
+    }
+
+    private func time(at point: Pointer) -> Double? {
+        guard lines.indices.contains(point.line), lines[point.line].times.indices.contains(point.word) else { return nil }
+        return lines[point.line].times[point.word]
+    }
+
+    /// After going back to `time`: marking goes back one point, and further while the points before were marked
+    /// after `time` (they'll be sung again). Their times stay until marked over.
+    func stepBack(to time: Double) {
+        guard var target = point(before: pointer) else { return }
+        while let earlier = point(before: target), let stamp = self.time(at: earlier), stamp > time {
+            target = earlier
+        }
+        remember()
+        pointer = target
+    }
+
     /// Marks where the singing stops for a while, before the next line.
     func markPause(_ time: Double) {
         guard pointer.word == 0, pointer.line > 0 else { return }

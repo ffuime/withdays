@@ -56,7 +56,7 @@ struct WithDaysApp: App {
                 .environment(mo)
                 .environment(notes)
                 .tint(.brand)
-                .preferredColorScheme((AppTheme(rawValue: theme) ?? .system).colorScheme)
+                .preferredColorScheme(AppShell.shared.showsLirio ? .dark : (AppTheme(rawValue: theme) ?? .system).colorScheme)
                 .onAppear {
                     AppSettings.applyAutoSleep(UserDefaults.standard.object(forKey: AppSettings.autoSleepKey) as? Bool ?? true)
                 }

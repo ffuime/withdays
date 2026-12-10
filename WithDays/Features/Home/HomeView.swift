@@ -175,10 +175,10 @@ struct HomeView: View {
             .overlay {
                 if isLirio {
                     LirioView()
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .transition(.opacity.combined(with: .offset(y: 56)))
                 }
             }
-            .animation(.snappy(duration: 0.35), value: isLirio)
+            .animation(.smooth(duration: 0.42), value: isLirio)
             .overlay {
                 if isSubs {
                     SubsView {

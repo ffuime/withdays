@@ -38,6 +38,10 @@ final class GoMusic {
     private var artworkTask: Task<Void, Never>?
     @ObservationIgnored private var anchorTime: Double = 0
     @ObservationIgnored private var anchorDate = Date.distantPast
+    /// Until then the position is counted from the seek's target, not read back (the player takes a moment to get there).
+    @ObservationIgnored private var holdUntil = Date.distantPast
+    /// Changes on each seek, so views can redraw while paused.
+    private(set) var seeks = 0
 
     enum LyricsState: Equatable {
         case none
@@ -62,7 +66,7 @@ final class GoMusic {
     /// on from there in between.
     func clockTime(at date: Date) -> Double {
         let since = date.timeIntervalSince(anchorDate)
-        if since > 0.5 || since < 0 {
+        if (since > 0.5 || since < 0) && date >= holdUntil {
             anchorTime = playbackTime
             anchorDate = date
             return anchorTime
@@ -72,7 +76,12 @@ final class GoMusic {
 
     /// Reads the position afresh on the next frame (after a seek, play or pause).
     private func resetClock() {
-        anchorDate = .distantPast
+        if Date.now < holdUntil {
+            anchorTime = clockTime(at: .now)
+            anchorDate = .now
+        } else {
+            anchorDate = .distantPast
+        }
     }
 
     /// Shown only with access to the library and something to play.
@@ -267,8 +276,12 @@ final class GoMusic {
 
     func seek(to time: Double) {
         let limit = duration > 0 ? duration - 0.5 : time
-        player.currentPlaybackTime = max(0, min(time, limit))
-        resetClock()
+        let target = max(0, min(time, limit))
+        player.currentPlaybackTime = target
+        anchorTime = target
+        anchorDate = .now
+        holdUntil = Date.now.addingTimeInterval(1)
+        seeks += 1
     }
 
     func play() {

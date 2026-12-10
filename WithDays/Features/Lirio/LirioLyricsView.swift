@@ -34,51 +34,91 @@ struct LirioEntry: Identifiable, Equatable {
     }
 }
 
-/// Positions kept between frames without redrawing anything.
-private final class LirioScrollMemo {
+/// The scroll worked out frame by frame (not left to SwiftUI's animations), so a row is always hit where it's drawn.
+/// Kept between frames without redrawing anything.
+private final class LirioScroll {
+    /// The line the rows were last sent to.
+    var current = Int.min
+    /// Each row's scroll position when the line changed; they all head for the new line's.
+    var from: [CGFloat] = []
+    var changed = Date.distantPast
     var target: CGFloat = 0
     var total: CGFloat = 0
+    /// The user's own scrolling: following the finger, or easing from one value to another.
+    var dragging = false
+    var dragValue: CGFloat = 0
+    var manualFrom: CGFloat = 0
+    var manualTo: CGFloat = 0
+    var manualChanged = Date.distantPast
+    var manualRate: Double = 8
+
+    /// Critically damped: quick, with no bounce. 0 at the start, about 1 after `4.6 / rate` seconds.
+    static func settle(_ seconds: Double, rate: Double) -> Double {
+        guard seconds > 0 else { return 0 }
+        let x = rate * seconds
+        return 1 - (1 + x) * exp(-x)
+    }
+
+    func manual(at date: Date) -> CGFloat {
+        if dragging { return dragValue }
+        let p = Self.settle(date.timeIntervalSince(manualChanged), rate: manualRate)
+        return manualFrom + (manualTo - manualFrom) * CGFloat(p)
+    }
+
+    func ease(manualTo value: CGFloat, at date: Date, rate: Double) {
+        manualFrom = manual(at: date)
+        manualTo = value
+        manualChanged = date
+        manualRate = rate
+        dragging = false
+    }
 }
 
 /// The synced lyrics, Apple Music style: the line being sung large and bright about a quarter of the way down,
-/// the others dimmed and softly blurred; each change of line moves the rows up on a spring, one after another.
-/// Word-synced lines light up word by word. Tap a line to play from it; drag to look around (it comes back after a
-/// moment).
+/// the others dimmed and softly blurred; each change of line moves the rows up, the lower ones a moment later, like a
+/// wave. Word-synced lines light up word by word. Tap a line to play from it; drag to look around (it comes back
+/// after a moment).
 struct LirioSyncedLyrics: View {
     let entries: [LirioEntry]
     let music: GoMusic
 
     @State private var heights: [Int: CGFloat] = [:]
-    @State private var drag: CGFloat = 0
-    @State private var dragStart: CGFloat?
     @State private var manual = false
+    @State private var busy = false
+    @State private var busyTask: Task<Void, Never>?
     @State private var returnTask: Task<Void, Never>?
-    @State private var memo = LirioScrollMemo()
+    @State private var scroll = LirioScroll()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let spacing: CGFloat = 18
+    private static let spacing: CGFloat = 20
+    private static let rowRate: Double = 9.5
 
     var body: some View {
         GeometryReader { geo in
-            TimelineView(.animation(minimumInterval: music.isPlaying ? nil : 0.25)) { context in
+            TimelineView(.animation(minimumInterval: music.isPlaying || manual || busy ? nil : 0.25)) { context in
                 let time = music.clockTime(at: context.date) + music.lyricsOffset
-                rows(current: index(at: time), time: time, size: geo.size)
+                rows(current: index(at: time), time: time, now: context.date, size: geo.size)
             }
         }
-        .mask {
-            LinearGradient(
-                stops: [
-                    .init(color: .clear, location: 0),
-                    .init(color: .black, location: 0.07),
-                    .init(color: .black, location: 0.86),
-                    .init(color: .clear, location: 1),
-                ],
-                startPoint: .top, endPoint: .bottom
-            )
-        }
+        .mask { LirioEdgeFade() }
         .contentShape(Rectangle())
         .gesture(dragGesture)
-        .onDisappear { returnTask?.cancel() }
+        .onChange(of: music.seeks) { _, _ in wake() }
+        .onDisappear {
+            returnTask?.cancel()
+            busyTask?.cancel()
+        }
+    }
+
+    /// Full frame rate for a moment while paused (after a seek), so the rows move smoothly.
+    private func wake() {
+        busy = true
+        busyTask?.cancel()
+        busyTask = Task {
+            try? await Task.sleep(for: .seconds(1.6))
+            guard !Task.isCancelled else { return }
+            busy = false
+        }
     }
 
     private func index(at time: Double) -> Int {
@@ -106,11 +146,33 @@ struct LirioSyncedLyrics: View {
         return y
     }
 
-    private func rows(current: Int, time: Double, size: CGSize) -> some View {
+    /// Where row `i` is scrolled to now: on its way from where it was to the current line, starting a little later the
+    /// further below the line it is.
+    private func position(_ i: Int, current: Int, now: Date) -> CGFloat {
+        let target = scroll.target
+        guard i < scroll.from.count else { return target }
+        let delay = Double(min(max(i - current + 1, 0), 8)) * 0.04
+        let elapsed = now.timeIntervalSince(scroll.changed) - (reduceMotion ? 0 : delay)
+        let p = CGFloat(LirioScroll.settle(elapsed, rate: reduceMotion ? 14 : Self.rowRate))
+        return scroll.from[i] + (target - scroll.from[i]) * p
+    }
+
+    private func rows(current: Int, time: Double, now: Date, size: CGSize) -> some View {
         let anchor = size.height * 0.24
-        let target = top(of: max(current, 0))
-        memo.target = target
-        memo.total = top(of: entries.count)
+        let line = max(current, 0)
+        let target = top(of: line)
+        if scroll.current != current {
+            if scroll.current == Int.min || scroll.from.count != entries.count {
+                scroll.from = Array(repeating: target, count: entries.count)
+            } else {
+                scroll.from = entries.indices.map { position($0, current: scroll.current, now: now) }
+            }
+            scroll.current = current
+            scroll.changed = now
+        }
+        scroll.target = target
+        scroll.total = top(of: entries.count)
+        let manualShift = scroll.manual(at: now)
         return VStack(alignment: .leading, spacing: Self.spacing) {
             ForEach(entries) { entry in
                 let distance = current < 0 ? entry.id + 1 : entry.id - current
@@ -121,8 +183,7 @@ struct LirioSyncedLyrics: View {
                     sharp: manual || reduceMotion
                 )
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[entry.id] = $0 }
-                .offset(y: anchor - target + drag)
-                .animation(rowAnimation(distance), value: current)
+                .offset(y: anchor - position(entry.id, current: line, now: now) + manualShift)
                 .contentShape(Rectangle())
                 .onTapGesture { play(from: entry) }
             }
@@ -130,13 +191,6 @@ struct LirioSyncedLyrics: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 28)
         .frame(width: size.width, height: size.height, alignment: .topLeading)
-    }
-
-    /// Rows below the new line start a little later the further down they are, like a wave.
-    private func rowAnimation(_ distance: Int) -> Animation {
-        if reduceMotion { return .easeInOut(duration: 0.25) }
-        let delay = Double(min(max(distance + 1, 0), 8)) * 0.035
-        return .spring(response: 0.62, dampingFraction: 0.86).delay(delay)
     }
 
     private func play(from entry: LirioEntry) {
@@ -149,24 +203,27 @@ struct LirioSyncedLyrics: View {
         DragGesture(minimumDistance: 8)
             .onChanged { value in
                 returnTask?.cancel()
-                if dragStart == nil {
-                    dragStart = drag
+                if !scroll.dragging {
+                    scroll.manualFrom = scroll.manual(at: .now)
+                    scroll.dragging = true
                     withAnimation(.smooth(duration: 0.3)) { manual = true }
                 }
-                drag = clamp((dragStart ?? 0) + value.translation.height)
+                scroll.dragValue = clamp(scroll.manualFrom + value.translation.height)
             }
             .onEnded { value in
                 let fling = (value.predictedEndTranslation.height - value.translation.height) * 0.6
-                withAnimation(.smooth(duration: 0.7)) { drag = clamp(drag + fling) }
-                dragStart = nil
+                scroll.dragging = false
+                scroll.manualFrom = scroll.dragValue
+                scroll.manualTo = scroll.dragValue
+                scroll.ease(manualTo: clamp(scroll.dragValue + fling), at: .now, rate: 6)
                 comeBack(after: 3)
             }
     }
 
     /// How far the rows may be pulled: up to the last row, down to the first.
     private func clamp(_ value: CGFloat) -> CGFloat {
-        let up = -(memo.total - memo.target)
-        let down = memo.target
+        let up = -(scroll.total - scroll.target)
+        let down = scroll.target
         return min(max(value, up), down)
     }
 
@@ -175,11 +232,25 @@ struct LirioSyncedLyrics: View {
         returnTask = Task {
             if seconds > 0 { try? await Task.sleep(for: .seconds(seconds)) }
             guard !Task.isCancelled else { return }
-            withAnimation(.spring(response: 0.7, dampingFraction: 0.9)) {
-                drag = 0
-                manual = false
-            }
+            scroll.ease(manualTo: 0, at: .now, rate: 7)
+            wake()
+            withAnimation(.smooth(duration: 0.5)) { manual = false }
         }
+    }
+}
+
+/// Soft top and bottom edges over the lyrics.
+struct LirioEdgeFade: View {
+    var body: some View {
+        LinearGradient(
+            stops: [
+                .init(color: .clear, location: 0),
+                .init(color: .black, location: 0.07),
+                .init(color: .black, location: 0.86),
+                .init(color: .clear, location: 1),
+            ],
+            startPoint: .top, endPoint: .bottom
+        )
     }
 }
 
@@ -192,8 +263,8 @@ struct LirioLineView: View {
     let sharp: Bool
 
     private var isCurrent: Bool { distance == 0 }
-    private static let dim = 0.34
-    static let font = Font.system(size: 31, weight: .bold)
+    private static let dim = 0.32
+    static let font = Font.system(size: 36, weight: .heavy)
 
     var body: some View {
         Group {
@@ -250,12 +321,12 @@ struct LirioDots: View {
             ForEach(0..<3, id: \.self) { k in
                 Circle()
                     .fill(Color.white)
-                    .frame(width: 12, height: 12)
+                    .frame(width: 13, height: 13)
                     .opacity(active ? 0.3 + 0.7 * min(max(progress * 3 - Double(k), 0), 1) : 0.3)
             }
         }
         .scaleEffect(active ? breathe * leave : 0.8, anchor: .leading)
-        .frame(height: 30, alignment: .leading)
+        .frame(height: 34, alignment: .leading)
     }
 }
 
@@ -266,7 +337,7 @@ struct LirioPlainLyrics: View {
     var body: some View {
         ScrollView {
             Text(text)
-                .font(.system(size: 26, weight: .bold))
+                .font(.system(size: 30, weight: .heavy))
                 .lineSpacing(10)
                 .foregroundStyle(Color.white.opacity(0.88))
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -275,5 +346,6 @@ struct LirioPlainLyrics: View {
                 .textSelection(.enabled)
         }
         .scrollIndicators(.hidden)
+        .mask { LirioEdgeFade() }
     }
 }

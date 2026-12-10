@@ -67,7 +67,7 @@ struct LirioPublishSheet: View {
                 if let problem {
                     Section {
                         Label(problem, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(.primary)
                     }
                 }
                 switch phase {
@@ -84,12 +84,12 @@ struct LirioPublishSheet: View {
                 case .done:
                     Section {
                         Label("投稿しました。LRCLIB に反映されるまで少しかかることがあります。", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
+                            .foregroundStyle(.primary)
                     }
                 case .failed(let message):
                     Section {
                         Label(message, systemImage: "xmark.octagon.fill")
-                            .foregroundStyle(.red)
+                            .foregroundStyle(.primary)
                         if custom.wordMode && !lineOnly {
                             Button("行ごとの時刻で投稿する") {
                                 lineOnly = true
@@ -108,13 +108,14 @@ struct LirioPublishSheet: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     if phase != .done {
                         Button("投稿") { send() }
-                            .buttonStyle(.glassProminent)
+                            .buttonStyle(.glass)
                             .disabled(problem != nil || phase == .sending)
                     }
                 }
             }
             .interactiveDismissDisabled(phase == .sending)
         }
+        .tint(.white)
     }
 
     private func send() {

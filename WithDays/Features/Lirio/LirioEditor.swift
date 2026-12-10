@@ -59,7 +59,7 @@ struct LirioEditor: View {
             .toolbar { toolbar }
         }
         .environment(\.colorScheme, .dark)
-        .preferredColorScheme(.dark)
+        .tint(.white)
         .sensoryFeedback(.impact(weight: .light), trigger: draft.marks)
         .confirmationDialog("編集をやめますか？", isPresented: $confirmCancel, titleVisibility: .visible) {
             Button("変更を破棄", role: .destructive) { dismiss() }
@@ -103,7 +103,7 @@ struct LirioEditor: View {
                     .disabled(draft.lines.isEmpty)
             case .adjust:
                 Button("保存") { save() }
-                    .buttonStyle(.glassProminent)
+                    .buttonStyle(.glass)
                     .disabled(!draft.canSave)
             }
         }
@@ -181,7 +181,7 @@ struct LirioEditor: View {
             if wrongSong {
                 Label("別の曲が再生されています。記録する曲に戻してください。", systemImage: "exclamationmark.triangle.fill")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.yellow)
+                    .foregroundStyle(.white)
                     .padding(10)
             }
             ScrollViewReader { proxy in
@@ -266,7 +266,7 @@ struct LirioEditor: View {
             let timed = line.times[i] != nil
             var piece = Text(line.segments[i])
                 .foregroundStyle(Color.white.opacity(next ? 1 : (timed ? 0.8 : 0.38)))
-            if next { piece = piece.underline(true, color: .yellow) }
+            if next { piece = piece.underline(true, color: .white) }
             return text + piece
         }
         .font(.system(size: isNext ? 21 : 17, weight: isNext ? .bold : .semibold))
@@ -277,7 +277,11 @@ struct LirioEditor: View {
             LirioScrubber(music: music)
             HStack(spacing: 10) {
                 smallButton("頭から", "backward.end.fill") { playFrom(0) }
-                smallButton("5秒戻る", "gobackward.5") { music.seek(to: music.playbackTime - 5) }
+                smallButton("5秒戻る", "gobackward.5") {
+                    let time = max(music.clockTime(at: .now) - 5, 0)
+                    music.seek(to: time)
+                    draft.stepBack(to: time)
+                }
                 smallButton(music.isPlaying ? "一時停止" : "再生", music.isPlaying ? "pause.fill" : "play.fill") { music.togglePlay() }
             }
             Button {
@@ -295,7 +299,7 @@ struct LirioEditor: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 84)
             }
-            .buttonStyle(.glassProminent)
+            .buttonStyle(.glass)
             .disabled(draft.isFinished || wrongSong)
             HStack(spacing: 10) {
                 smallButton("間奏", "ellipsis") { draft.markPause(music.clockTime(at: .now)) }
@@ -341,7 +345,7 @@ struct LirioEditor: View {
                 if draft.missing > 0 {
                     Label("時刻のない行が \(draft.missing) 行あります。「記録」に戻って付けてください。", systemImage: "exclamationmark.triangle.fill")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.yellow)
+                        .foregroundStyle(.white)
                         .listRowBackground(Color.clear)
                 }
                 ForEach(Array(draft.lines.enumerated()), id: \.element.id) { index, line in
@@ -376,11 +380,11 @@ struct LirioEditor: View {
                     HStack(spacing: 4) {
                         Text(line.time.map(GoLyrics.stamp) ?? "--:--.--")
                             .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(late ? Color.orange : .white.opacity(0.6))
+                            .foregroundStyle(.white.opacity(late ? 1 : 0.6))
                         if late {
                             Image(systemName: "arrow.up.arrow.down")
                                 .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(.white)
                                 .accessibilityLabel("前の行より早い時刻")
                         }
                     }

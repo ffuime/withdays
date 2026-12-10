@@ -18,6 +18,9 @@ struct LirioView: View {
     @State private var editing = false
     @State private var publishing: LirioCustom?
     @State private var confirmDelete = false
+    /// How far the song's details are pulled sideways (a swipe skips to the song before or after).
+    @State private var headerShift: CGFloat = 0
+    @State private var skipTask: Task<Void, Never>?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -49,12 +52,12 @@ struct LirioView: View {
             }
         }
         .environment(\.colorScheme, .dark)
-        .preferredColorScheme(.dark)
+        .tint(.white)
         .sensoryFeedback(.selection, trigger: music.haptic)
         .onAppear(perform: appear)
         .onDisappear {
             music.stop()
-            UIApplication.shared.isIdleTimerDisabled = false
+            AppSettings.applyAutoSleep(UserDefaults.standard.object(forKey: AppSettings.autoSleepKey) as? Bool ?? true)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
@@ -150,6 +153,49 @@ struct LirioView: View {
         }
         .padding(.horizontal, 24)
         .padding(.top, 8)
+        .offset(x: headerShift)
+        .opacity(1 - min(Double(abs(headerShift)) / 360, 0.7))
+        .contentShape(Rectangle())
+        .gesture(headerSwipe)
+        .accessibilityAction(named: "次の曲") { music.next() }
+        .accessibilityAction(named: "前の曲") { music.previous() }
+    }
+
+    /// Like Apple Music: the details follow the finger; let go far enough (or fast enough) and they slide out, the
+    /// song changes, and the new one's details slide in from the other side.
+    private var headerSwipe: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { value in
+                guard skipTask == nil, abs(value.translation.width) > abs(value.translation.height) else { return }
+                headerShift = value.translation.width
+            }
+            .onEnded { value in
+                guard skipTask == nil else { return }
+                let dx = value.translation.width
+                let flung = value.predictedEndTranslation.width
+                if dx < -70 || flung < -220 {
+                    skip(forward: true)
+                } else if dx > 70 || flung > 220 {
+                    skip(forward: false)
+                } else {
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { headerShift = 0 }
+                }
+            }
+    }
+
+    private func skip(forward: Bool) {
+        let width: CGFloat = 440
+        withAnimation(.easeIn(duration: 0.16)) { headerShift = forward ? -width : width }
+        skipTask = Task {
+            try? await Task.sleep(for: .milliseconds(170))
+            if forward { music.next() } else { music.previous() }
+            var jump = Transaction()
+            jump.disablesAnimations = true
+            withTransaction(jump) { headerShift = forward ? width : -width }
+            try? await Task.sleep(for: .milliseconds(30))
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) { headerShift = 0 }
+            skipTask = nil
+        }
     }
 
     /// The small chevron that folds a panel away and brings it back.
