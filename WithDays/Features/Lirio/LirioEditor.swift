@@ -61,8 +61,9 @@ struct LirioEditor: View {
         .environment(\.colorScheme, .dark)
         .tint(.white)
         .sensoryFeedback(.impact(weight: .light), trigger: draft.marks)
-        .confirmationDialog("編集をやめますか？", isPresented: $confirmCancel, titleVisibility: .visible) {
+        .alert("編集をやめますか？", isPresented: $confirmCancel) {
             Button("変更を破棄", role: .destructive) { dismiss() }
+            Button("編集を続ける", role: .cancel) {}
         } message: {
             Text("付けた時刻は保存されません。")
         }
@@ -201,7 +202,7 @@ struct LirioEditor: View {
             }
             recordControls
         }
-        .confirmationDialog("", isPresented: Binding(get: { chosen != nil }, set: { if !$0 { chosen = nil } })) {
+        .alert(chosenTitle, isPresented: Binding(get: { chosen != nil }, set: { if !$0 { chosen = nil } })) {
             if let index = chosen, draft.lines.indices.contains(index) {
                 let line = draft.lines[index]
                 if !line.interlude {
@@ -214,7 +215,14 @@ struct LirioEditor: View {
                     Button("この間奏の印を削除", role: .destructive) { draft.remove(index) }
                 }
             }
+            Button("キャンセル", role: .cancel) {}
         }
+    }
+
+    private var chosenTitle: String {
+        guard let index = chosen, draft.lines.indices.contains(index) else { return "" }
+        let line = draft.lines[index]
+        return line.interlude ? "間奏" : line.text
     }
 
     private func scroll(_ proxy: ScrollViewProxy, to index: Int, animated: Bool = true) {

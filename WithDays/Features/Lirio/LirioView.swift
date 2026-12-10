@@ -21,11 +21,15 @@ struct LirioView: View {
     /// How far the song's details are pulled sideways (a swipe skips to the song before or after).
     @State private var headerShift: CGFloat = 0
     @State private var skipTask: Task<Void, Never>?
+    /// The heights of the song's details and of the controls, which the lyrics keep clear of.
+    @State private var topInset: CGFloat = 0
+    @State private var bottomInset: CGFloat = 0
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var style: LirioBackground.Style { LirioBackground.Style(rawValue: backgroundStyle) ?? .artwork }
-    private var fold: Animation { reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.38) }
+    private var fold: Animation { reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.58, dampingFraction: 0.92) }
+    private var songKey: String { music.song?.cacheKey ?? "" }
     private var showsSong: Bool { access == .authorized && music.hasItem }
 
     var body: some View {
@@ -33,20 +37,15 @@ struct LirioView: View {
             LirioBackground(image: showsSong ? music.artwork : nil, style: style)
             VStack(spacing: 0) {
                 topBar
-                if showsSong {
-                    if headerOpen {
-                        header
-                            .transition(.move(edge: .top).combined(with: .opacity))
-                    }
-                    handle(open: $headerOpen, openSymbol: "chevron.compact.up", closedSymbol: "chevron.compact.down", label: "曲の情報")
-                }
-                lyricsArea
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if showsSong {
-                    handle(open: $controlsOpen, openSymbol: "chevron.compact.down", closedSymbol: "chevron.compact.up", label: "操作パネル")
-                    if controlsOpen {
-                        controls
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                ZStack {
+                    lyricsArea
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.top, showsSong ? topInset : 0)
+                        .padding(.bottom, showsSong ? bottomInset : 0)
+                        .animation(fold, value: topInset)
+                        .animation(fold, value: bottomInset)
+                    if showsSong {
+                        panels
                     }
                 }
             }
@@ -76,10 +75,11 @@ struct LirioView: View {
         .sheet(item: $publishing) { custom in
             LirioPublishSheet(custom: custom)
         }
-        .confirmationDialog("この曲の自作のLRCを削除しますか？", isPresented: $confirmDelete, titleVisibility: .visible) {
+        .alert("この曲の自作のLRCを削除しますか？", isPresented: $confirmDelete) {
             Button("削除", role: .destructive) {
                 if let custom { LirioStore.remove(custom) }
             }
+            Button("キャンセル", role: .cancel) {}
         } message: {
             Text("削除すると LRCLIB などの歌詞に戻ります。")
         }
@@ -115,6 +115,30 @@ struct LirioView: View {
 
     // MARK: Top
 
+    /// The song's details over the top of the lyrics and the controls over the bottom, each folding away by hand.
+    /// The lyrics move to keep clear of them, on the same spring.
+    private var panels: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                if headerOpen {
+                    header
+                        .transition(.opacity.combined(with: .offset(y: -18)))
+                }
+                handle(open: $headerOpen, openSymbol: "chevron.compact.up", closedSymbol: "chevron.compact.down", label: "曲の情報")
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { topInset = $0 }
+            Spacer(minLength: 0)
+            VStack(spacing: 0) {
+                handle(open: $controlsOpen, openSymbol: "chevron.compact.down", closedSymbol: "chevron.compact.up", label: "操作パネル")
+                if controlsOpen {
+                    controls
+                        .transition(.opacity.combined(with: .offset(y: 18)))
+                }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomInset = $0 }
+        }
+    }
+
     private var topBar: some View {
         HStack {
             WithDaysBackButton()
@@ -130,6 +154,24 @@ struct LirioView: View {
     }
 
     private var header: some View {
+        ZStack {
+            details
+                .id(songKey)
+                .transition(.opacity)
+        }
+        .animation(.easeInOut(duration: 0.45), value: songKey)
+        .padding(.horizontal, 24)
+        .padding(.top, 8)
+        .offset(x: headerShift)
+        .opacity(1 - min(Double(abs(headerShift)) / 360, 0.7))
+        .contentShape(Rectangle())
+        .gesture(headerSwipe)
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: "次の曲") { music.next() }
+        .accessibilityAction(named: "前の曲") { music.previous() }
+    }
+
+    private var details: some View {
         HStack(spacing: 14) {
             Group {
                 if let image = music.artwork {
@@ -151,14 +193,7 @@ struct LirioView: View {
                 MarqueeText(text: music.artist, font: .system(size: 14, weight: .regular), color: .white.opacity(0.65))
             }
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 8)
-        .offset(x: headerShift)
-        .opacity(1 - min(Double(abs(headerShift)) / 360, 0.7))
-        .contentShape(Rectangle())
-        .gesture(headerSwipe)
-        .accessibilityAction(named: "次の曲") { music.next() }
-        .accessibilityAction(named: "前の曲") { music.previous() }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Like Apple Music: the details follow the finger; let go far enough (or fast enough) and they slide out, the
@@ -268,8 +303,29 @@ struct LirioView: View {
 
     // MARK: Lyrics
 
-    @ViewBuilder
+    /// Changes with the song and with what's shown for it, so each change cross-fades.
+    private var lyricsKey: String {
+        let state: String
+        switch music.lyrics {
+        case .none, .loading: state = "loading"
+        case .failed: state = "failed"
+        case .unavailable: state = "none"
+        case .loaded(let lyrics): state = "\(lyrics.source?.rawValue ?? "")-\(lyrics.synced.count)-\(lyrics.plain.count)"
+        }
+        return "\(access.rawValue)-\(music.hasItem)-\(songKey)-\(state)"
+    }
+
     private var lyricsArea: some View {
+        ZStack {
+            lyricsContent
+                .id(lyricsKey)
+                .transition(.opacity)
+        }
+        .animation(.easeInOut(duration: 0.5), value: lyricsKey)
+    }
+
+    @ViewBuilder
+    private var lyricsContent: some View {
         if access != .authorized {
             notice(
                 symbol: "music.note.list",
@@ -307,10 +363,8 @@ struct LirioView: View {
             case .loaded(let lyrics):
                 if lyrics.hasSynced {
                     LirioSyncedLyrics(entries: LirioEntry.make(lyrics, duration: music.duration), music: music)
-                        .id("\(music.song?.cacheKey ?? "")-\(lyrics.source?.rawValue ?? "")-\(lyrics.synced.count)")
                 } else {
                     LirioPlainLyrics(text: lyrics.fullText)
-                        .id(music.song?.cacheKey)
                 }
             }
         }

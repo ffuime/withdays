@@ -44,8 +44,9 @@ private final class LirioScroll {
     var changed = Date.distantPast
     var target: CGFloat = 0
     var total: CGFloat = 0
-    /// The user's own scrolling: following the finger, or easing from one value to another.
+    /// The user's own scrolling: following the finger, or gliding from one value to another.
     var dragging = false
+    var dragStart: CGFloat = 0
     var dragValue: CGFloat = 0
     var manualFrom: CGFloat = 0
     var manualTo: CGFloat = 0
@@ -59,25 +60,35 @@ private final class LirioScroll {
         return 1 - (1 + x) * exp(-x)
     }
 
+    /// Fast at first, slowing to a stop: a flick's glide.
+    static func glide(_ seconds: Double, rate: Double) -> Double {
+        guard seconds > 0 else { return 0 }
+        return 1 - exp(-rate * seconds)
+    }
+
+    var gliding = false
+
     func manual(at date: Date) -> CGFloat {
         if dragging { return dragValue }
-        let p = Self.settle(date.timeIntervalSince(manualChanged), rate: manualRate)
+        let elapsed = date.timeIntervalSince(manualChanged)
+        let p = gliding ? Self.glide(elapsed, rate: manualRate) : Self.settle(elapsed, rate: manualRate)
         return manualFrom + (manualTo - manualFrom) * CGFloat(p)
     }
 
-    func ease(manualTo value: CGFloat, at date: Date, rate: Double) {
+    func move(to value: CGFloat, at date: Date, rate: Double, glide: Bool = false) {
         manualFrom = manual(at: date)
         manualTo = value
         manualChanged = date
         manualRate = rate
+        gliding = glide
         dragging = false
     }
 }
 
-/// The synced lyrics, Apple Music style: the line being sung large and bright about a quarter of the way down,
-/// the others dimmed and softly blurred; each change of line moves the rows up, the lower ones a moment later, like a
-/// wave. Word-synced lines light up word by word. Tap a line to play from it; drag to look around (it comes back
-/// after a moment).
+/// The synced lyrics, Apple Music style: the line being sung large and bright near the top, the others dimmed and
+/// softly blurred; each change of line moves the rows up, the lower ones a moment later, like a wave. Word-synced
+/// lines light up word by word; pauses show breathing dots only while they last. Tap a line to play from it; drag
+/// or flick to look around (it comes back after a moment).
 struct LirioSyncedLyrics: View {
     let entries: [LirioEntry]
     let music: GoMusic
@@ -90,8 +101,10 @@ struct LirioSyncedLyrics: View {
     @State private var scroll = LirioScroll()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let spacing: CGFloat = 20
-    private static let rowRate: Double = 9.5
+    static let spacing: CGFloat = 20
+    /// Where the line being sung sits, from the top of the lyrics.
+    private static let anchor: CGFloat = 70
+    private static let rowRate: Double = 9
 
     var body: some View {
         GeometryReader { geo in
@@ -99,10 +112,10 @@ struct LirioSyncedLyrics: View {
                 let time = music.clockTime(at: context.date) + music.lyricsOffset
                 rows(current: index(at: time), time: time, now: context.date, size: geo.size)
             }
+            .contentShape(Rectangle())
+            .gesture(dragGesture(height: geo.size.height))
         }
         .mask { LirioEdgeFade() }
-        .contentShape(Rectangle())
-        .gesture(dragGesture)
         .onChange(of: music.seeks) { _, _ in wake() }
         .onDisappear {
             returnTask?.cancel()
@@ -151,14 +164,13 @@ struct LirioSyncedLyrics: View {
     private func position(_ i: Int, current: Int, now: Date) -> CGFloat {
         let target = scroll.target
         guard i < scroll.from.count else { return target }
-        let delay = Double(min(max(i - current + 1, 0), 8)) * 0.04
-        let elapsed = now.timeIntervalSince(scroll.changed) - (reduceMotion ? 0 : delay)
+        let delay = reduceMotion ? 0 : Double(min(max(i - current + 1, 0), 8)) * 0.045
+        let elapsed = now.timeIntervalSince(scroll.changed) - delay
         let p = CGFloat(LirioScroll.settle(elapsed, rate: reduceMotion ? 14 : Self.rowRate))
         return scroll.from[i] + (target - scroll.from[i]) * p
     }
 
     private func rows(current: Int, time: Double, now: Date, size: CGSize) -> some View {
-        let anchor = size.height * 0.24
         let line = max(current, 0)
         let target = top(of: line)
         if scroll.current != current {
@@ -176,6 +188,7 @@ struct LirioSyncedLyrics: View {
         return VStack(alignment: .leading, spacing: Self.spacing) {
             ForEach(entries) { entry in
                 let distance = current < 0 ? entry.id + 1 : entry.id - current
+                let y = Self.anchor - position(entry.id, current: line, now: now) + manualShift
                 LirioLineView(
                     entry: entry,
                     distance: distance,
@@ -183,9 +196,9 @@ struct LirioSyncedLyrics: View {
                     sharp: manual || reduceMotion
                 )
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[entry.id] = $0 }
-                .offset(y: anchor - position(entry.id, current: line, now: now) + manualShift)
                 .contentShape(Rectangle())
                 .onTapGesture { play(from: entry) }
+                .offset(y: y)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -199,32 +212,56 @@ struct LirioSyncedLyrics: View {
         comeBack(after: 0)
     }
 
-    private var dragGesture: some Gesture {
-        DragGesture(minimumDistance: 8)
+    /// Limits for pulling: the last row up to the line's place, the first row down to it.
+    private var limits: ClosedRange<CGFloat> {
+        let up = -(max(scroll.total - scroll.target, 0))
+        return up...max(scroll.target, 0)
+    }
+
+    /// Past the ends the rows follow the finger less and less, like a scroll view's edge.
+    private func rubber(_ value: CGFloat, height: CGFloat) -> CGFloat {
+        let range = limits
+        let span = max(height, 1) * 0.55
+        if value > range.upperBound {
+            let over = value - range.upperBound
+            return range.upperBound + span * (1 - 1 / (over / span + 1))
+        }
+        if value < range.lowerBound {
+            let over = range.lowerBound - value
+            return range.lowerBound - span * (1 - 1 / (over / span + 1))
+        }
+        return value
+    }
+
+    private func dragGesture(height: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 6)
             .onChanged { value in
                 returnTask?.cancel()
                 if !scroll.dragging {
-                    scroll.manualFrom = scroll.manual(at: .now)
+                    scroll.dragStart = scroll.manual(at: .now)
                     scroll.dragging = true
-                    withAnimation(.smooth(duration: 0.3)) { manual = true }
+                    if !manual { manual = true }
                 }
-                scroll.dragValue = clamp(scroll.manualFrom + value.translation.height)
+                scroll.dragValue = rubber(scroll.dragStart + value.translation.height, height: height)
             }
             .onEnded { value in
-                let fling = (value.predictedEndTranslation.height - value.translation.height) * 0.6
+                let velocity = value.velocity.height
+                let current = scroll.dragValue
+                let range = limits
+                scroll.manualTo = current
+                scroll.manualChanged = .distantPast
+                scroll.gliding = false
                 scroll.dragging = false
-                scroll.manualFrom = scroll.dragValue
-                scroll.manualTo = scroll.dragValue
-                scroll.ease(manualTo: clamp(scroll.dragValue + fling), at: .now, rate: 6)
-                comeBack(after: 3)
+                if current > range.upperBound || current < range.lowerBound {
+                    scroll.move(to: min(max(current, range.lowerBound), range.upperBound), at: .now, rate: 10)
+                } else {
+                    let rate = 3.2
+                    let travel = velocity / CGFloat(rate)
+                    let goal = min(max(current + travel, range.lowerBound), range.upperBound)
+                    scroll.move(to: goal, at: .now, rate: rate, glide: true)
+                }
+                comeBack(after: 3.5)
             }
-    }
-
-    /// How far the rows may be pulled: up to the last row, down to the first.
-    private func clamp(_ value: CGFloat) -> CGFloat {
-        let up = -(scroll.total - scroll.target)
-        let down = scroll.target
-        return min(max(value, up), down)
     }
 
     private func comeBack(after seconds: Double) {
@@ -232,9 +269,9 @@ struct LirioSyncedLyrics: View {
         returnTask = Task {
             if seconds > 0 { try? await Task.sleep(for: .seconds(seconds)) }
             guard !Task.isCancelled else { return }
-            scroll.ease(manualTo: 0, at: .now, rate: 7)
+            scroll.move(to: 0, at: .now, rate: 6.5)
             wake()
-            withAnimation(.smooth(duration: 0.5)) { manual = false }
+            manual = false
         }
     }
 }
@@ -242,20 +279,19 @@ struct LirioSyncedLyrics: View {
 /// Soft top and bottom edges over the lyrics.
 struct LirioEdgeFade: View {
     var body: some View {
-        LinearGradient(
-            stops: [
-                .init(color: .clear, location: 0),
-                .init(color: .black, location: 0.07),
-                .init(color: .black, location: 0.86),
-                .init(color: .clear, location: 1),
-            ],
-            startPoint: .top, endPoint: .bottom
-        )
+        VStack(spacing: 0) {
+            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                .frame(height: 28)
+            Color.black
+            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                .frame(height: 56)
+        }
     }
 }
 
 /// A row: bright when sung, dim and blurred by how far it is from the line being sung (sharp while the user looks
-/// around). A word-synced line lights each word as it's sung.
+/// around). A word-synced line lights each word as it's sung. A pause is only a little extra space, with breathing dots
+/// while it lasts.
 struct LirioLineView: View {
     let entry: LirioEntry
     let distance: Int
@@ -266,22 +302,28 @@ struct LirioLineView: View {
     private static let dim = 0.32
     static let font = Font.system(size: 36, weight: .heavy)
 
+    private var blur: Double {
+        if sharp || isCurrent { return 0 }
+        let away = abs(distance)
+        return away > 5 ? 0 : min(Double(away) * 0.9, 3)
+    }
+
     var body: some View {
         Group {
             if entry.isInterlude {
                 LirioDots(entry: entry, active: isCurrent, time: time)
             } else {
                 lyric
+                    .scaleEffect(isCurrent ? 1 : 0.965, anchor: .leading)
+                    .blur(radius: blur)
+                    .animation(.smooth(duration: 0.45), value: isCurrent)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .scaleEffect(isCurrent ? 1 : 0.965, anchor: .leading)
-        .blur(radius: sharp || isCurrent ? 0 : min(Double(abs(distance)) * 0.9, 3.2))
-        .animation(.smooth(duration: 0.45), value: isCurrent)
-        .animation(.smooth(duration: 0.3), value: sharp)
         .accessibilityElement()
         .accessibilityLabel(entry.isInterlude ? "間奏" : entry.text)
         .accessibilityAddTraits(.isButton)
+        .accessibilityHidden(entry.isInterlude && !isCurrent)
     }
 
     @ViewBuilder
@@ -306,7 +348,8 @@ struct LirioLineView: View {
     }
 }
 
-/// Three dots for a pause: they light one by one through it and breathe, then shrink away as singing resumes.
+/// A pause: no height at all (just the gap around it) until it's reached; then three dots that grow in, light one by
+/// one, breathe, and shrink away as the singing resumes.
 struct LirioDots: View {
     let entry: LirioEntry
     let active: Bool
@@ -316,36 +359,42 @@ struct LirioDots: View {
         let length = max(entry.end - entry.time, 0.1)
         let progress = active ? min(max((time - entry.time) / length, 0), 1) : 0
         let breathe = 1 + 0.08 * sin(time * 2 * .pi / 2.4)
-        let leave = progress > 0.92 ? max((1 - progress) / 0.08, 0) : 1
-        HStack(spacing: 9) {
+        let leave = progress > 0.9 ? max((1 - progress) / 0.1, 0) : 1
+        HStack(spacing: 10) {
             ForEach(0..<3, id: \.self) { k in
                 Circle()
                     .fill(Color.white)
-                    .frame(width: 13, height: 13)
-                    .opacity(active ? 0.3 + 0.7 * min(max(progress * 3 - Double(k), 0), 1) : 0.3)
+                    .frame(width: 14, height: 14)
+                    .opacity(0.3 + 0.7 * min(max(progress * 3 - Double(k), 0), 1))
             }
         }
-        .scaleEffect(active ? breathe * leave : 0.8, anchor: .leading)
-        .frame(height: 34, alignment: .leading)
+        .scaleEffect(active ? breathe * leave : 0.2, anchor: .leading)
+        .opacity(active ? 1 : 0)
+        .frame(height: active ? 40 : 0, alignment: .leading)
+        .clipped()
+        .animation(.spring(response: 0.5, dampingFraction: 0.9), value: active)
     }
 }
 
-/// Lyrics without times: the whole text to scroll through.
+/// Lyrics without times: the whole text to scroll through, its last lines able to come up clear of the fade.
 struct LirioPlainLyrics: View {
     let text: String
 
     var body: some View {
-        ScrollView {
-            Text(text)
-                .font(.system(size: 30, weight: .heavy))
-                .lineSpacing(10)
-                .foregroundStyle(Color.white.opacity(0.88))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 28)
-                .padding(.vertical, 24)
-                .textSelection(.enabled)
+        GeometryReader { geo in
+            ScrollView {
+                Text(text)
+                    .font(.system(size: 30, weight: .heavy))
+                    .lineSpacing(10)
+                    .foregroundStyle(Color.white.opacity(0.88))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 28)
+                    .padding(.top, 36)
+                    .padding(.bottom, geo.size.height * 0.4)
+                    .textSelection(.enabled)
+            }
+            .scrollIndicators(.hidden)
         }
-        .scrollIndicators(.hidden)
         .mask { LirioEdgeFade() }
     }
 }
