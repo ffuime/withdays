@@ -126,22 +126,33 @@ struct LirioBackground: View {
             let t = context.date.timeIntervalSinceReferenceDate
             ZStack {
                 ForEach(0..<4, id: \.self) { i in
-                    let speed = [0.045, -0.032, 0.026, -0.052][i]
-                    let radius = [0.18, 0.24, 0.3, 0.12][i] * size.width
-                    let phase = Double(i) * 1.7
-                    Image(uiImage: picture)
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: side * [1, 0.9, 0.8, 0.7][i], height: side * [1, 0.9, 0.8, 0.7][i])
-                        .rotationEffect(.radians(t * speed * 2 * .pi + phase))
-                        .offset(x: cos(t * 0.05 + phase) * radius, y: sin(t * 0.04 + phase) * radius)
-                        .opacity(i == 0 ? 1 : 0.7)
-                        .blendMode(i == 0 ? .normal : .plusLighter)
+                    layer(picture, index: i, time: t, side: side, width: size.width)
                 }
             }
             .frame(width: size.width, height: size.height)
             .saturation(1.2)
         }
+    }
+
+    private static let speeds: [Double] = [0.045, -0.032, 0.026, -0.052]
+    private static let radii: [Double] = [0.18, 0.24, 0.3, 0.12]
+    private static let scales: [Double] = [1, 0.9, 0.8, 0.7]
+
+    private func layer(_ picture: UIImage, index i: Int, time t: Double, side: CGFloat, width: CGFloat) -> some View {
+        let phase = Double(i) * 1.7
+        let radius = Self.radii[i] * Double(width)
+        let length = CGFloat(Self.scales[i]) * side
+        let angle = t * Self.speeds[i] * 2 * Double.pi + phase
+        let x = CGFloat(cos(t * 0.05 + phase) * radius)
+        let y = CGFloat(sin(t * 0.04 + phase) * radius)
+        return Image(uiImage: picture)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: length, height: length)
+            .rotationEffect(.radians(angle))
+            .offset(x: x, y: y)
+            .opacity(i == 0 ? 1 : 0.7)
+            .blendMode(i == 0 ? .normal : .plusLighter)
     }
 
     /// The artwork made small and blurred once, so it can be drawn large and soft every frame cheaply.

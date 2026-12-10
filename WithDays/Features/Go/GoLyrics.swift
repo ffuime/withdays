@@ -469,7 +469,7 @@ enum LRCLIB {
         }
         let prefix = challenge.prefix
         let target = challenge.target
-        let nonce = await Task.detached(priority: .userInitiated) { solve(prefix: prefix, target: target) }.value
+        let nonce = await Task.detached(priority: .userInitiated) { LRCLIB.solve(prefix: prefix, target: target) }.value
         guard let nonce else { throw PublishError.rejected("確認用の計算を完了できませんでした") }
         var post = request(base.appendingPathComponent("publish"), method: "POST")
         post.setValue("\(prefix):\(nonce)", forHTTPHeaderField: "X-Publish-Token")
