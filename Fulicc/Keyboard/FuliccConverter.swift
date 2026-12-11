@@ -8,24 +8,43 @@ final class FuliccConverter: @unchecked Sendable {
     private var converter: KanaKanjiConverter?
     private var revision: Double = -1
 
+    struct Request {
+        var learning: Bool
+        var english: Bool
+        var typoCorrection: Bool
+    }
+
     private func make() -> KanaKanjiConverter? {
         if let converter { return converter }
         guard FuliccGroup.dictionaryInfo != nil, let url = FuliccGroup.dictionaryDirectory else { return nil }
         let converter = KanaKanjiConverter(dicdataStore: DicdataStore(dictionaryURL: url, preloadDictionary: false))
+        if FuliccGroup.defaults.bool(forKey: FK.trending) {
+            let words = FuliccTrending.words().map { word in
+                DicdataElement(
+                    word: word.word,
+                    ruby: word.reading.applyingTransform(.hiraganaToKatakana, reverse: false) ?? word.reading,
+                    cid: (word.pos ?? "").contains("人") ? 1289 : 1288,
+                    mid: MIDData.一般.mid,
+                    value: PValue(-9)
+                )
+            }
+            if !words.isEmpty { converter.importDynamicUserDictionary(words) }
+        }
         self.converter = converter
         return converter
     }
 
-    private func options(learning: Bool) -> ConvertRequestOptions? {
+    private func options(_ request: Request) -> ConvertRequestOptions? {
         guard let memory = FuliccGroup.memoryDirectory, let shared = FuliccGroup.directory else { return nil }
         return ConvertRequestOptions(
             N_best: 10,
+            needTypoCorrection: request.typoCorrection,
             requireJapanesePrediction: false,
-            requireEnglishPrediction: false,
-            keyboardLanguage: .ja_JP,
-            fullWidthRomanCandidate: true,
+            requireEnglishPrediction: request.english,
+            keyboardLanguage: request.english ? .en_US : .ja_JP,
+            fullWidthRomanCandidate: !request.english,
             halfWidthKanaCandidate: false,
-            learningType: learning ? .inputAndOutput : .nothing,
+            learningType: request.learning ? .inputAndOutput : .nothing,
             maxMemoryCount: 65536,
             memoryDirectoryURL: memory,
             sharedContainerURL: shared,
@@ -35,7 +54,7 @@ final class FuliccConverter: @unchecked Sendable {
         )
     }
 
-    /// Starts over when the app changed the dictionary or reset the learning.
+    /// Starts over when the app changed the dictionary, the trending words or the learning.
     func reloadIfNeeded(revision: Double) {
         queue.async { [self] in
             guard revision != self.revision else { return }
@@ -44,13 +63,52 @@ final class FuliccConverter: @unchecked Sendable {
         }
     }
 
-    func candidates(for text: ComposingText, learning: Bool) async -> [Candidate] {
+    func candidates(for text: ComposingText, request: Request) async -> [Candidate] {
         await withCheckedContinuation { continuation in
             queue.async { [self] in
-                guard let converter = make(), let options = options(learning: learning) else {
+                guard let converter = make(), let options = options(request) else {
                     return continuation.resume(returning: [])
                 }
                 continuation.resume(returning: converter.requestCandidates(text, options: options).mainResults)
+            }
+        }
+    }
+
+    /// Flick slips: converts each nearby reading and keeps those that read far more naturally than what was typed
+    /// (ありがもう → ありがとう). The typed reading is converted again last, so the converter carries on from it.
+    func corrections(for text: ComposingText, variants: [String], request: Request) async -> [Candidate] {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in
+                guard let converter = make(), let options = options(request),
+                      let baseline = converter.requestCandidates(text, options: options).mainResults.first else {
+                    return continuation.resume(returning: [])
+                }
+                var found: [Candidate] = []
+                for variant in variants {
+                    var composing = ComposingText()
+                    composing.insertAtCursorPosition(variant, inputStyle: .direct)
+                    guard let best = converter.requestCandidates(composing, options: options).mainResults.first else { continue }
+                    if Float(best.value) > Float(baseline.value) + 6, best.text != baseline.text {
+                        found.append(best)
+                    }
+                }
+                _ = converter.requestCandidates(text, options: options)
+                found.sort { Float($0.value) > Float($1.value) }
+                var seen = Set<String>()
+                continuation.resume(returning: Array(found.filter { seen.insert($0.text).inserted }.prefix(2)))
+            }
+        }
+    }
+
+    /// What usually comes next after a chosen candidate (確定後の予測).
+    func predictions(after candidate: Candidate, request: Request) async -> [PostCompositionPredictionCandidate] {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in
+                guard let converter = make(), let options = options(request) else {
+                    return continuation.resume(returning: [])
+                }
+                let results = converter.requestPostCompositionPredictionCandidates(leftSideCandidate: candidate, options: options)
+                continuation.resume(returning: Array(results.prefix(20)))
             }
         }
     }

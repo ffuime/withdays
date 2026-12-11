@@ -67,12 +67,38 @@ struct FuliccCandidateBar: View {
                 composing
             } else if state.undoText != nil {
                 undo
+            } else if !state.predictions.isEmpty {
+                predictions
             } else {
                 idle
             }
         }
         .padding(.horizontal, 6)
         .animation(.snappy(duration: 0.22), value: state.isComposing)
+    }
+
+    /// After a commit: what may come next, sideways only, with ✕ to go back to the usual bar.
+    private var predictions: some View {
+        HStack(spacing: 4) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 2) {
+                    ForEach(Array(state.predictions.enumerated()), id: \.offset) { _, prediction in
+                        Button { state.commitPrediction(prediction) } label: {
+                            Text(prediction.text)
+                                .font(.system(size: 18))
+                                .lineLimit(1)
+                                .padding(.horizontal, 11)
+                                .frame(maxHeight: .infinity)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            FuliccBarButton(symbol: "xmark", label: "予測を閉じる") { state.dismissPredictions() }
+        }
+        .transition(.opacity)
     }
 
     private var idle: some View {
@@ -162,6 +188,24 @@ struct FuliccCandidateBar: View {
         ScrollViewReader { reader in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 2) {
+                    ForEach(Array(state.corrections.enumerated()), id: \.offset) { _, candidate in
+                        Button { state.commitCorrection(candidate) } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "wand.and.sparkles")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(state.palette.accent)
+                                Text(candidate.text)
+                                    .font(.system(size: 18))
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 11)
+                            .frame(maxHeight: .infinity)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("訂正候補 " + candidate.text)
+                        .transition(.opacity)
+                    }
                     ForEach(Array(state.candidates.prefix(40).enumerated()), id: \.offset) { index, candidate in
                         Button { state.commit(candidate) } label: {
                             Text(candidate.text)

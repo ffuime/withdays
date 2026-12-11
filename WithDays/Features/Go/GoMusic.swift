@@ -277,11 +277,13 @@ final class GoMusic {
     func seek(to time: Double) {
         let limit = duration > 0 ? duration - 0.5 : time
         let target = max(0, min(time, limit))
-        player.currentPlaybackTime = target
         anchorTime = target
         anchorDate = .now
-        holdUntil = Date.now.addingTimeInterval(1)
+        holdUntil = Date.now.addingTimeInterval(1.2)
         seeks += 1
+        // The Music app takes a moment to answer; the screen moves first and the player follows on the next turn.
+        let player = player
+        DispatchQueue.main.async { player.currentPlaybackTime = target }
     }
 
     func play() {

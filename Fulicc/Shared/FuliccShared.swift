@@ -9,6 +9,10 @@ enum FK {
     static let learning = "fulicc.learning"
     static let haptics = "fulicc.haptics"
     static let sound = "fulicc.sound"
+    static let prediction = "fulicc.prediction"
+    static let typoCorrection = "fulicc.typoCorrection"
+    static let trending = "fulicc.trending"
+    static let trendingUpdated = "fulicc.state.trendingUpdated"
 
     /// Bumped when the app changes something the keyboard keeps (the dictionary, the learning).
     static let revision = "fulicc.state.revision"
@@ -22,6 +26,9 @@ enum FK {
         learning: true,
         haptics: true,
         sound: false,
+        prediction: true,
+        typoCorrection: true,
+        trending: true,
     ]
 
     static let flickRange: ClosedRange<Double> = 10...40
@@ -120,5 +127,68 @@ enum FuliccTheme: Int, CaseIterable, Identifiable {
         case .light: "ライト"
         case .dark: "ダーク"
         }
+    }
+}
+
+/// One word of the trending dictionary, as the daily job on GitHub writes it (trending/trending.json on main).
+struct FuliccTrendingWord: Codable, Hashable {
+    var reading: String
+    var word: String
+    var pos: String?
+}
+
+/// Words in the news, from Wikipedia's most-read pages, so they convert from the day they're talked about.
+/// QYOBI and the keyboard (with full access) each fetch the list at most once a day.
+enum FuliccTrending {
+    static let url = URL(string: "https://raw.githubusercontent.com/ffuime/withdays/main/trending/trending.json")!
+
+    private struct File: Codable {
+        var updated: String?
+        var words: [FuliccTrendingWord]
+    }
+
+    static var fileURL: URL? { FuliccGroup.directory?.appendingPathComponent("trending.json") }
+
+    static func words() -> [FuliccTrendingWord] {
+        guard let fileURL, let data = try? Data(contentsOf: fileURL) else { return [] }
+        return (try? JSONDecoder().decode([FuliccTrendingWord].self, from: data)) ?? []
+    }
+
+    static var lastUpdate: Date? {
+        let time = FuliccGroup.defaults.double(forKey: FK.trendingUpdated)
+        return time > 0 ? Date(timeIntervalSince1970: time) : nil
+    }
+
+    static var isDue: Bool {
+        guard FuliccGroup.defaults.bool(forKey: FK.trending) else { return false }
+        guard let lastUpdate else { return true }
+        return Date().timeIntervalSince(lastUpdate) > 20 * 3600
+    }
+
+    /// Downloads the list and keeps it for the keyboard. Returns the number of words.
+    @discardableResult
+    static func update() async throws -> Int {
+        var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = 20
+        let (data, response) = try await URLSession.shared.data(for: request)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw URLError(.badServerResponse)
+        }
+        let file = try JSONDecoder().decode(File.self, from: data)
+        let clean = file.words
+            .map { FuliccTrendingWord(reading: $0.reading.applyingTransform(.hiraganaToKatakana, reverse: true) ?? $0.reading, word: $0.word, pos: $0.pos) }
+            .filter { !$0.reading.isEmpty && !$0.word.isEmpty }
+        guard let fileURL else { throw URLError(.cannotWriteToFile) }
+        try JSONEncoder().encode(Array(clean.prefix(5000))).write(to: fileURL, options: .atomic)
+        FuliccGroup.defaults.set(Date().timeIntervalSince1970, forKey: FK.trendingUpdated)
+        FuliccGroup.touch()
+        return clean.count
+    }
+
+    static func remove() {
+        if let fileURL { try? FileManager.default.removeItem(at: fileURL) }
+        FuliccGroup.defaults.removeObject(forKey: FK.trendingUpdated)
+        FuliccGroup.touch()
     }
 }

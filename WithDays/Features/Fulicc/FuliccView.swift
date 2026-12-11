@@ -10,6 +10,13 @@ struct FuliccView: View {
     @AppStorage(FK.learning, store: FuliccGroup.defaults) private var learning = true
     @AppStorage(FK.haptics, store: FuliccGroup.defaults) private var haptics = true
     @AppStorage(FK.sound, store: FuliccGroup.defaults) private var sound = false
+    @AppStorage(FK.prediction, store: FuliccGroup.defaults) private var prediction = true
+    @AppStorage(FK.typoCorrection, store: FuliccGroup.defaults) private var typoCorrection = true
+    @AppStorage(FK.trending, store: FuliccGroup.defaults) private var trending = true
+    @State private var trendingUpdated: Date?
+    @State private var trendingCount = 0
+    @State private var trendingBusy = false
+    @State private var trendingFailed = false
     @State private var trial = ""
     @State private var lastSeen = 0.0
     @State private var fullAccess = false
@@ -29,6 +36,7 @@ struct FuliccView: View {
                 trySection
                 appearance
                 input
+                conversion
                 dictionary
                 credits
             }
@@ -64,6 +72,71 @@ struct FuliccView: View {
         installer.refresh()
         lastSeen = FuliccGroup.defaults.double(forKey: FK.lastSeen)
         fullAccess = FuliccGroup.defaults.bool(forKey: FK.fullAccess)
+        trendingUpdated = FuliccTrending.lastUpdate
+        trendingCount = FuliccTrending.words().count
+        if FuliccTrending.isDue { updateTrending() }
+    }
+
+    private func updateTrending() {
+        guard !trendingBusy else { return }
+        trendingBusy = true
+        trendingFailed = false
+        Task {
+            do {
+                trendingCount = try await FuliccTrending.update()
+                trendingUpdated = FuliccTrending.lastUpdate
+            } catch {
+                trendingFailed = true
+            }
+            trendingBusy = false
+        }
+    }
+
+    private var conversion: some View {
+        Section {
+            Toggle(isOn: $prediction) {
+                Text("確定後の予測")
+                Text("確定したあと、続きそうな言葉を候補に出します。")
+            }
+            Toggle(isOn: $typoCorrection) {
+                Text("誤字訂正")
+                Text("フリックの方向や濁点のミスを直した候補を、\(Image(systemName: "wand.and.sparkles")) 付きで先頭に出します。")
+            }
+            Toggle(isOn: $trending) {
+                Text("話題の言葉")
+                Text("Wikipedia でいま読まれている言葉を、毎日辞書に足します。")
+            }
+            .onChange(of: trending) { _, on in
+                if on { updateTrending() } else {
+                    FuliccTrending.remove()
+                    trendingUpdated = nil
+                    trendingCount = 0
+                }
+            }
+            if trending {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(trendingCount > 0 ? "\(trendingCount)語" : "まだありません")
+                        if trendingFailed {
+                            Text("更新できませんでした").font(.caption).foregroundStyle(.red)
+                        } else if let trendingUpdated {
+                            Text(trendingUpdated.formatted(.relative(presentation: .named)) + "に更新").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    if trendingBusy {
+                        ProgressView()
+                    } else {
+                        Button("今すぐ更新", systemImage: "arrow.clockwise") { updateTrending() }
+                            .buttonStyle(.glass)
+                    }
+                }
+            }
+        } header: {
+            Text("変換")
+        } footer: {
+            Text("英字入力では英単語の候補も出ます。話題の言葉は、キーボードにフルアクセスがあればキーボードも自分で更新します。")
+        }
     }
 
     private var hero: some View {
@@ -272,7 +345,7 @@ struct FuliccView: View {
 
     private var credits: some View {
         Section {
-            Text("変換：AzooKeyKanaKanjiConverter（MIT）\n辞書：azooKey_dictionary_storage（Apache License 2.0）")
+            Text("変換：AzooKeyKanaKanjiConverter（MIT）\n辞書：azooKey_dictionary_storage（Apache License 2.0）\n話題の言葉：Wikipedia（CC BY-SA）、Wikidata")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }

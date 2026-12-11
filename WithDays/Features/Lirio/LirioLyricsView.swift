@@ -1,3 +1,4 @@
+import NaturalLanguage
 import SwiftUI
 
 /// One row of the synced lyrics: a sung line, or a pause (the breathing dots) where nothing is sung for a while.
@@ -41,6 +42,8 @@ private final class LirioFollow {
     var followed: CGFloat = -1_000_000
     var line = Int.min
     var placed = false
+    /// Set by a tap: the next move scrolls smoothly even to a nearby line.
+    var smoothNext = false
     /// How far each row was drawn from its place when the wave started; each closes the gap a little later than the
     /// row above it.
     var from: [CGFloat] = []
@@ -79,14 +82,11 @@ struct LirioSyncedLyrics: View {
     /// True while a wave is moving the rows, so each is redrawn every frame.
     @State private var waving = false
     @State private var waveTask: Task<Void, Never>?
-    /// The row just tapped: it dips and springs back with a soft highlight behind it, like Apple Music.
-    @State private var pressed: Int?
-    @State private var pressTask: Task<Void, Never>?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let spacing: CGFloat = 32
     /// Where the line being sung sits, from the top of the lyrics area.
-    static let anchor: CGFloat = 228
+    static let anchor: CGFloat = 284
     private static let space = "lirioRows"
 
     var body: some View {
@@ -123,7 +123,6 @@ struct LirioSyncedLyrics: View {
         .task(id: entries.count) { await run() }
         .onDisappear {
             returnTask?.cancel()
-            pressTask?.cancel()
             waveTask?.cancel()
         }
     }
@@ -132,21 +131,16 @@ struct LirioSyncedLyrics: View {
         let distance = current < 0 ? entry.id + 1 : entry.id - current
         let line = max(current, 0)
         return TimelineView(.animation(minimumInterval: music.isPlaying || waving ? nil : 0.25, paused: distance != 0 && !waving)) { context in
-            LirioLineView(
-                entry: entry,
-                distance: distance,
-                time: distance == 0 ? music.clockTime(at: context.date) + music.lyricsOffset : 0,
-                sharp: manual || reduceMotion
-            )
-            .background {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color.white.opacity(pressed == entry.id ? 0.12 : 0))
-                    .padding(.horizontal, -14)
-                    .padding(.vertical, -8)
+            Button { tap(entry) } label: {
+                LirioLineView(
+                    entry: entry,
+                    distance: distance,
+                    time: distance == 0 ? music.clockTime(at: context.date) + music.lyricsOffset : 0,
+                    sharp: manual || reduceMotion
+                )
             }
-            .scaleEffect(pressed == entry.id ? 0.95 : 1, anchor: .leading)
-            .contentShape(Rectangle())
-            .onTapGesture { tap(entry) }
+            .buttonStyle(LirioPressStyle())
+            .disabled(entry.isInterlude)
             .offset(y: waving ? follow.shift(entry.id, line: line, at: context.date, reduceMotion: reduceMotion) : 0)
         }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.space)).minY } action: { follow.tops[entry.id] = $0 }
@@ -163,7 +157,8 @@ struct LirioSyncedLyrics: View {
             if !manual, let top = follow.tops[max(line, 0)] {
                 let target = max(top - Self.anchor, 0)
                 if abs(target - follow.followed) > 0.5 {
-                    let near = follow.placed && follow.followed > -1_000 && abs(max(line, 0) - follow.line) <= 2
+                    let near = follow.placed && !follow.smoothNext && follow.followed > -1_000 && abs(max(line, 0) - follow.line) <= 2
+                    follow.smoothNext = false
                     if near {
                         wave(to: target, line: max(line, 0))
                     } else if follow.placed {
@@ -229,16 +224,10 @@ struct LirioSyncedLyrics: View {
 
     private func tap(_ entry: LirioEntry) {
         guard !entry.isInterlude else { return }
-        pressTask?.cancel()
-        withAnimation(.easeOut(duration: 0.09)) { pressed = entry.id }
+        follow.smoothNext = true
         music.seek(to: entry.time - music.lyricsOffset + 0.01)
         if !music.isPlaying { music.play() }
         comeBack(after: 0)
-        pressTask = Task {
-            try? await Task.sleep(for: .milliseconds(110))
-            guard !Task.isCancelled else { return }
-            withAnimation(.spring(response: 0.42, dampingFraction: 0.55)) { pressed = nil }
-        }
     }
 
     private func comeBack(after seconds: Double) {
@@ -249,6 +238,22 @@ struct LirioSyncedLyrics: View {
             follow.followed = -1_000_000
             withAnimation(.smooth(duration: 0.4)) { manual = false }
         }
+    }
+}
+
+/// A lyric while pressed: it dips with a soft highlight behind it and springs back on release, like Apple Music.
+struct LirioPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.white.opacity(configuration.isPressed ? 0.12 : 0))
+                    .padding(.horizontal, -14)
+                    .padding(.vertical, -8)
+            }
+            .scaleEffect(configuration.isPressed ? 0.95 : 1, anchor: .leading)
+            .contentShape(Rectangle())
+            .animation(configuration.isPressed ? .easeOut(duration: 0.1) : .spring(response: 0.42, dampingFraction: 0.55), value: configuration.isPressed)
     }
 }
 
@@ -281,6 +286,8 @@ struct LirioLineView: View {
 
     private var isCurrent: Bool { distance == 0 }
     private static let dim = 0.32
+    /// A word lights up over its own length, but never slower than this.
+    private static let longestFade = 0.6
     static let font = Font.system(size: 36, weight: .heavy)
 
     private var blur: Double {
@@ -310,17 +317,19 @@ struct LirioLineView: View {
     @ViewBuilder
     private var lyric: some View {
         if isCurrent, let words = entry.words, !words.isEmpty {
+            let pieces = LirioWrap.glue(words: words.map(\.text))
             words.indices.reduce(Text("")) { text, i in
                 let start = words[i].time
                 let end = i + 1 < words.count ? words[i + 1].time : entry.end
-                let progress = min(max((time - start) / max(end - start, 0.08), 0), 1)
-                return text + Text(words[i].text).foregroundStyle(Color.white.opacity(Self.dim + (1 - Self.dim) * progress))
+                let fade = max(min(end - start, Self.longestFade), 0.08)
+                let progress = min(max((time - start) / fade, 0), 1)
+                return text + Text(pieces[i]).foregroundStyle(Color.white.opacity(Self.dim + (1 - Self.dim) * progress))
             }
             .font(Self.font)
             .lineSpacing(3)
             .fixedSize(horizontal: false, vertical: true)
         } else {
-            Text(entry.text)
+            Text(LirioWrap.glue(entry.text))
                 .font(Self.font)
                 .lineSpacing(3)
                 .foregroundStyle(Color.white.opacity(isCurrent ? 1 : Self.dim))
@@ -336,19 +345,31 @@ struct LirioDots: View {
     let active: Bool
     let time: Double
 
+    /// One breath every this many seconds.
+    private static let period = 2.0
+
+    private static func breath(_ time: Double) -> Double {
+        1 + 0.08 * sin(time * 2 * .pi / period)
+    }
+
     var body: some View {
         let length = max(entry.end - entry.time, 0.1)
         let progress = active ? min(max((time - entry.time) / length, 0), 1) : 0
-        let exit = min(0.75, length * 0.4)
+        let exit = min(0.8, length * 0.4)
         let leaving = active ? min(max(1 - (entry.end - time) / exit, 0), 1) : 0
-        let swell = 0.4
+        let swell = 0.42
+        let peak = 1.3
         let scale: Double = {
-            if leaving <= 0 { return 1 + 0.08 * sin(time * 2 * .pi / 2.4) }
-            if leaving < swell { return 1 + 0.3 * sin(leaving / swell * .pi / 2) }
+            if leaving <= 0 { return Self.breath(time) }
+            let from = Self.breath(entry.end - exit)
+            if leaving < swell {
+                let t = leaving / swell
+                return from + (peak - from) * (1 - (1 - t) * (1 - t))
+            }
             let t = (leaving - swell) / (1 - swell)
-            return 1.3 * (1 - t * t)
+            return peak * (1 - t * t * (3 - 2 * t))
         }()
-        let fade = leaving < swell ? 1 : 1 - (leaving - swell) / (1 - swell)
+        let fade = leaving < swell ? 1 : 1 - pow((leaving - swell) / (1 - swell), 1.5)
         HStack(spacing: 10) {
             ForEach(0..<3, id: \.self) { k in
                 Circle()
@@ -375,7 +396,7 @@ struct LirioPlainLyrics: View {
     var body: some View {
         GeometryReader { geo in
             ScrollView {
-                Text(text)
+                Text(LirioWrap.glue(text))
                     .font(.system(size: 30, weight: .heavy))
                     .lineSpacing(10)
                     .foregroundStyle(Color.white.opacity(0.88))
@@ -391,5 +412,89 @@ struct LirioPlainLyrics: View {
             LirioEdgeFade(top: insets.top, bottom: insets.bottom)
         }
         .animation(LirioView.foldAnimation(reduceMotion), value: insets)
+    }
+}
+
+/// Japanese lyrics wrap between phrases, never inside a word: the characters of each phrase are held together with
+/// word joiners (U+2060). Phrases are the words NLTokenizer finds, with particles, endings and punctuation kept on the
+/// word before them.
+@MainActor
+enum LirioWrap {
+    private static var cache: [String: String] = [:]
+    private static let joiner: Character = "\u{2060}"
+
+    static func glue(_ text: String) -> String {
+        if let cached = cache[text] { return cached }
+        let breaks = breakPoints(text)
+        var result = ""
+        let characters = Array(text)
+        for (i, character) in characters.enumerated() {
+            result.append(character)
+            if i + 1 < characters.count, !breaks.contains(i + 1), holds(character, characters[i + 1]) {
+                result.append(joiner)
+            }
+        }
+        if cache.count > 400 { cache.removeAll() }
+        cache[text] = result
+        return result
+    }
+
+    /// The same, for a line split into timed words: each word glued inside, and to the next word where they're one phrase.
+    static func glue(words: [String]) -> [String] {
+        let glued = glue(words.joined())
+        var pieces: [String] = []
+        var rest = Substring(glued)
+        for word in words {
+            var piece = ""
+            var count = 0
+            while count < word.count, let first = rest.first {
+                rest = rest.dropFirst()
+                piece.append(first)
+                if first != joiner { count += 1 }
+            }
+            if rest.first == joiner {
+                piece.append(joiner)
+                rest = rest.dropFirst()
+            }
+            pieces.append(piece)
+        }
+        return pieces
+    }
+
+    /// Joiners only between Japanese characters; spaces and Latin words wrap as they always do.
+    private static func holds(_ a: Character, _ b: Character) -> Bool {
+        !a.isWhitespace && !b.isWhitespace && !(a.isASCII && b.isASCII)
+    }
+
+    /// Character offsets where a line may break.
+    private static func breakPoints(_ text: String) -> Set<Int> {
+        let tokenizer = NLTokenizer(unit: .word)
+        tokenizer.setLanguage(.japanese)
+        tokenizer.string = text
+        var tokens: [(start: Int, text: String)] = []
+        tokenizer.enumerateTokens(in: text.startIndex..<text.endIndex) { range, _ in
+            tokens.append((text.distance(from: text.startIndex, to: range.lowerBound), String(text[range])))
+            return true
+        }
+        var breaks: Set<Int> = []
+        for (index, token) in tokens.enumerated() where index > 0 {
+            if attaches(token.text) || opens(tokens[index - 1].text) { continue }
+            breaks.insert(token.start)
+        }
+        for (i, character) in text.enumerated() where character.isWhitespace || "、。，．！？!?」』）)".contains(character) {
+            breaks.insert(i + 1)
+        }
+        return breaks
+    }
+
+    /// Particles, endings and the like belong to the word before them.
+    private static func attaches(_ token: String) -> Bool {
+        if token.allSatisfy({ "ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ、。，．！？!?」』）)…〜~".contains($0) }) { return true }
+        let hiragana = token.unicodeScalars.allSatisfy { (0x3041...0x309F).contains($0.value) }
+        return hiragana && token.count <= 3
+    }
+
+    private static func opens(_ token: String) -> Bool {
+        token.allSatisfy { "「『（(".contains($0) }
     }
 }

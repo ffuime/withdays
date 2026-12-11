@@ -11,6 +11,8 @@ struct FuliccSettings {
     var learning: Bool
     var haptics: Bool
     var sound: Bool
+    var prediction: Bool
+    var typoCorrection: Bool
 
     static func load() -> Self {
         let d = FuliccGroup.defaults
@@ -20,7 +22,9 @@ struct FuliccSettings {
             keyHeight: CGFloat(min(max(d.double(forKey: FK.keyHeight), FK.keyHeightRange.lowerBound), FK.keyHeightRange.upperBound)),
             learning: d.bool(forKey: FK.learning),
             haptics: d.bool(forKey: FK.haptics),
-            sound: d.bool(forKey: FK.sound)
+            sound: d.bool(forKey: FK.sound),
+            prediction: d.bool(forKey: FK.prediction),
+            typoCorrection: d.bool(forKey: FK.typoCorrection)
         )
     }
 
@@ -54,6 +58,15 @@ final class FuliccState {
     var showAllCandidates = false
     @ObservationIgnored private var requestID = 0
 
+    /// Readings one flick away from what was typed that convert far better (誤字訂正), shown first with a mark.
+    var corrections: [Candidate] = []
+    @ObservationIgnored private var correctionTask: Task<Void, Never>?
+
+    /// What may come next after a commit (確定後の予測), until something else is typed or ✕ is tapped.
+    var predictions: [PostCompositionPredictionCandidate] = []
+    @ObservationIgnored private var lastCommitted: Candidate?
+    @ObservationIgnored private var predictionID = 0
+
     /// What ⌫'s flick removed, offered back for a moment.
     var undoText: String?
     @ObservationIgnored private var undoTask: Task<Void, Never>?
@@ -76,12 +89,23 @@ final class FuliccState {
         defaults.set(hasFullAccess, forKey: FK.fullAccess)
         converter.reloadIfNeeded(revision: defaults.double(forKey: FK.revision))
         refreshContext()
+        if hasFullAccess, dictionaryReady, FuliccTrending.isDue {
+            Task {
+                guard (try? await FuliccTrending.update()) != nil else { return }
+                converter.reloadIfNeeded(revision: FuliccGroup.defaults.double(forKey: FK.revision))
+            }
+        }
+    }
+
+    private var request: FuliccConverter.Request {
+        .init(learning: settings.learning, english: mode == .alpha, typoCorrection: false)
     }
 
     func disappeared() {
         if isComposing { commitRaw() }
         showAllCandidates = false
         undoText = nil
+        dismissPredictions()
     }
 
     /// The return key says what the field asks for.
@@ -112,10 +136,11 @@ final class FuliccState {
 
     func type(_ text: String) {
         undoText = nil
+        dismissPredictions()
         if let selected, candidates.indices.contains(selected) {
-            commit(candidates[selected])
+            commit(candidates[selected], predict: false)
         }
-        if mode == .kana {
+        if mode == .kana || (mode == .alpha && text.count == 1 && text.allSatisfy { $0.isASCII && $0.isLetter }) {
             composing.insertAtCursorPosition(text, inputStyle: .direct)
             composingChanged()
         } else {
@@ -149,6 +174,8 @@ final class FuliccState {
             proxy?.setMarkedText("", selectedRange: NSRange(location: 0, length: 0))
             proxy?.unmarkText()
             candidates = []
+            corrections = []
+            correctionTask?.cancel()
             selected = nil
             showAllCandidates = false
             converter.stop()
@@ -168,15 +195,41 @@ final class FuliccState {
         requestID += 1
         let id = requestID
         let text = composing
-        let learning = settings.learning
+        let request = self.request
+        correctionTask?.cancel()
+        if !corrections.isEmpty { corrections = [] }
         Task {
-            let results = await converter.candidates(for: text, learning: learning)
+            let results = await converter.candidates(for: text, request: request)
             guard id == requestID else { return }
             candidates = results
+            findCorrections(text, id: id, request: request)
         }
     }
 
-    func commit(_ candidate: Candidate) {
+    /// Looks for slips only once typing pauses, since each nearby reading is converted in full.
+    private func findCorrections(_ text: ComposingText, id: Int, request: FuliccConverter.Request) {
+        guard settings.typoCorrection, mode == .kana else { return }
+        let variants = FuliccTypo.variants(of: text.convertTarget)
+        guard !variants.isEmpty else { return }
+        correctionTask = Task {
+            try? await Task.sleep(for: .milliseconds(220))
+            guard !Task.isCancelled, id == requestID else { return }
+            let found = await converter.corrections(for: text, variants: variants, request: request)
+            guard !Task.isCancelled, id == requestID else { return }
+            let shown = Set(candidates.prefix(3).map(\.text))
+            withAnimation(.snappy(duration: 0.2)) { corrections = found.filter { !shown.contains($0.text) } }
+        }
+    }
+
+    /// A correction replaces the whole reading.
+    func commitCorrection(_ candidate: Candidate) {
+        feedback()
+        converter.commit(candidate, learning: settings.learning, finished: true)
+        insertInstead(candidate.text)
+        predictAfter(candidate)
+    }
+
+    func commit(_ candidate: Candidate, predict: Bool = true) {
         feedback()
         let text = candidate.text
         proxy?.setMarkedText(text, selectedRange: NSRange(location: text.utf16.count, length: 0))
@@ -192,6 +245,8 @@ final class FuliccState {
         if finished {
             composing = ComposingText()
             candidates = []
+            corrections = []
+            if predict { predictAfter(candidate) }
         } else {
             updateMarkedText()
             requestCandidates()
@@ -209,9 +264,42 @@ final class FuliccState {
         proxy?.unmarkText()
         composing = ComposingText()
         candidates = []
+        corrections = []
+        correctionTask?.cancel()
         selected = nil
         showAllCandidates = false
         converter.stop()
+    }
+
+    // MARK: Prediction
+
+    private func predictAfter(_ candidate: Candidate) {
+        guard settings.prediction, mode == .kana, hasFullAccess, dictionaryReady else { return }
+        lastCommitted = candidate
+        predictionID += 1
+        let id = predictionID
+        let request = self.request
+        Task {
+            let results = await converter.predictions(after: candidate, request: request)
+            guard id == predictionID, !isComposing else { return }
+            withAnimation(.snappy(duration: 0.2)) { predictions = results }
+        }
+    }
+
+    func commitPrediction(_ prediction: PostCompositionPredictionCandidate) {
+        feedback()
+        proxy?.insertText(prediction.text)
+        guard let last = lastCommitted, !prediction.isTerminal else { return dismissPredictions() }
+        predictAfter(prediction.join(to: last))
+    }
+
+    /// ✕, or anything else typed: the bar goes back to 定型文, the cursor strip and close.
+    func dismissPredictions() {
+        predictionID += 1
+        lastCommitted = nil
+        if !predictions.isEmpty {
+            withAnimation(.snappy(duration: 0.2)) { predictions = [] }
+        }
     }
 
     /// カナ: the whole composition in katakana.
@@ -228,6 +316,7 @@ final class FuliccState {
     func space(fullWidth: Bool) {
         feedback()
         undoText = nil
+        dismissPredictions()
         if isComposing, mode == .kana {
             if candidates.isEmpty {
                 commitRaw()
@@ -244,6 +333,7 @@ final class FuliccState {
     func returnKey() {
         feedback()
         undoText = nil
+        dismissPredictions()
         if isComposing { return commitRaw() }
         proxy?.insertText("\n")
     }
@@ -252,6 +342,7 @@ final class FuliccState {
 
     func backspace() {
         undoText = nil
+        dismissPredictions()
         if isComposing {
             if selected != nil {
                 selected = nil
@@ -267,6 +358,7 @@ final class FuliccState {
     /// ⌫ flicked left: everything before the cursor, with a moment to take it back.
     func deleteToStart() {
         feedback()
+        dismissPredictions()
         if isComposing {
             composing = ComposingText()
             composingChanged()
@@ -309,6 +401,7 @@ final class FuliccState {
 
     func moveCursor(_ steps: Int) {
         guard let proxy, steps != 0, !isComposing else { return }
+        dismissPredictions()
         for _ in 0..<abs(steps) {
             let offset: Int
             if steps > 0 {
@@ -327,12 +420,14 @@ final class FuliccState {
 
     func toggleNumber() {
         feedback()
+        dismissPredictions()
         if isComposing { commitRaw() }
         withAnimation(.snappy(duration: 0.22)) { mode = mode == .number ? textMode : .number }
     }
 
     func toggleKanaAlpha() {
         feedback()
+        dismissPredictions()
         if isComposing { commitRaw() }
         withAnimation(.snappy(duration: 0.22)) {
             textMode = textMode == .kana ? .alpha : .kana
@@ -362,5 +457,50 @@ final class FuliccState {
     func selectionFeedback() {
         guard hasFullAccess, settings.haptics else { return }
         UISelectionFeedbackGenerator().selectionChanged()
+    }
+}
+
+/// The slips a flick keyboard makes: a flick in the wrong direction (another vowel on the same key) or a forgotten
+/// or extra ゛゜.
+enum FuliccTypo {
+    private static let rows = [
+        "あいうえお", "かきくけこ", "さしすせそ", "たちつてと", "なにぬねの", "はひふへほ", "まみむめも", "やゆよ",
+        "らりるれろ", "わをんー", "がぎぐげご", "ざじずぜぞ", "だぢづでど", "ばびぶべぼ", "ぱぴぷぺぽ",
+    ]
+    private static let marks: [Character: [Character]] = {
+        var map: [Character: [Character]] = [:]
+        let plain = Array("かきくけこさしすせそたちつてとはひふへほ")
+        let voiced = Array("がぎぐげござじずぜぞだぢづでどばびぶべぼ")
+        for (a, b) in zip(plain, voiced) {
+            map[a, default: []].append(b)
+            map[b, default: []].append(a)
+        }
+        for (a, b) in zip(Array("はひふへほ"), Array("ぱぴぷぺぽ")) {
+            map[a, default: []].append(b)
+            map[b, default: []].append(a)
+        }
+        return map
+    }()
+    private static let row: [Character: String] = {
+        var map: [Character: String] = [:]
+        for row in rows { for character in row { map[character] = row } }
+        return map
+    }()
+
+    static func variants(of reading: String, limit: Int = 28) -> [String] {
+        let characters = Array(reading)
+        guard (2...8).contains(characters.count) else { return [] }
+        var result: [String] = []
+        for index in characters.indices.reversed() {
+            let character = characters[index]
+            var swaps = marks[character] ?? []
+            swaps += (row[character] ?? "").filter { $0 != character }
+            for swap in swaps {
+                var copy = characters
+                copy[index] = swap
+                result.append(String(copy))
+            }
+        }
+        return Array(result.prefix(limit))
     }
 }

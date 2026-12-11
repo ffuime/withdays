@@ -46,7 +46,9 @@ struct LirioView: View {
         ZStack {
             LirioBackground(image: showsSong ? music.artwork : nil, style: style)
             VStack(spacing: 0) {
-                topBar
+                if !showsSong {
+                    topBar
+                }
                 ZStack {
                     lyricsArea
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -134,7 +136,10 @@ struct LirioView: View {
     private var panels: some View {
         VStack(spacing: 0) {
             if headerOpen {
-                header
+                VStack(spacing: 0) {
+                    topBar
+                    header
+                }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if headerOpen { topInset = $0 } }
                     .transition(.move(edge: .top).combined(with: .opacity))
             } else {

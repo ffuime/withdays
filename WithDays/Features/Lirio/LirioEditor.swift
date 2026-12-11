@@ -306,8 +306,9 @@ struct LirioEditor: View {
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 84)
+                .contentShape(Rectangle())
             }
-            .buttonStyle(.glass)
+            .buttonStyle(LirioPlainButtonStyle())
             .disabled(draft.isFinished || wrongSong)
             HStack(spacing: 10) {
                 smallButton("間奏", "ellipsis") { draft.markPause(music.clockTime(at: .now)) }
@@ -335,8 +336,9 @@ struct LirioEditor: View {
             Label(title, systemImage: symbol)
                 .font(.system(size: 14, weight: .semibold))
                 .frame(maxWidth: .infinity, minHeight: 40)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.glass)
+        .buttonStyle(LirioPlainButtonStyle())
     }
 
     private func playFrom(_ time: Double) {
@@ -439,5 +441,18 @@ struct LirioEditor: View {
             updated: .now
         ))
         dismiss()
+    }
+}
+
+/// The marking screen's buttons: just the label, no fill or border; it dims and dips a little while pressed.
+struct LirioPlainButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(.white)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.45 : 1) : 0.3)
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
