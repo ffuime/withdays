@@ -30,7 +30,9 @@ from pathlib import Path
 PAGEVIEWS = "https://wikimedia.org/api/rest_v1/metrics/pageviews/top/ja.wikipedia/all-access/{y}/{m:02d}/{d:02d}"
 WIKIDATA = "https://www.wikidata.org/w/api.php"
 SUMMARY = "https://ja.wikipedia.org/api/rest_v1/page/summary/{title}"
-USER_AGENT = os.environ.get("TRENDING_USER_AGENT", "KeykieTrending/1.0 (keyboard dictionary builder)")
+USER_AGENT = os.environ.get("TRENDING_USER_AGENT", "QYOBITrending/1.1 (https://github.com/ffuime/withdays; keyboard dictionary builder)")
+# Pause between calls to one page each, so Wikimedia's rate limit isn't reached.
+PAUSE = float(os.environ.get("TRENDING_PAUSE", "0.25"))
 
 # Pages that are not words.
 EXCLUDED_PREFIXES = (
@@ -93,7 +95,9 @@ def spike_score(today: int, history: list[int]) -> float:
 
 # ---- Network ----------------------------------------------------------------------------------------
 
-def get_json(url: str, retries: int = 3) -> dict | None:
+def get_json(url: str, retries: int = 5, required: bool = True) -> dict | None:
+    """Wikimedia answers 429 when asked too fast: wait as told (Retry-After) or longer each time, then try again.
+    A call that isn't required gives up quietly instead of failing the whole run."""
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
     for attempt in range(retries):
         try:
@@ -103,10 +107,22 @@ def get_json(url: str, retries: int = 3) -> dict | None:
             if error.code == 404:
                 return None
             if attempt == retries - 1:
-                raise
+                if required:
+                    raise
+                return None
+            wait = 2 ** (attempt + 1)
+            if error.code == 429 or error.code >= 500:
+                retry_after = error.headers.get("Retry-After") if error.headers else None
+                if retry_after and retry_after.isdigit():
+                    wait = max(wait, int(retry_after))
+                wait = max(wait, 5 * (attempt + 1))
+            time.sleep(min(wait, 60))
+            continue
         except urllib.error.URLError:
             if attempt == retries - 1:
-                raise
+                if required:
+                    raise
+                return None
         time.sleep(2 * (attempt + 1))
     return None
 
@@ -127,7 +143,8 @@ def wikidata_info(titles: list[str]) -> dict[str, dict]:
             "action": "wbgetentities", "sites": "jawiki", "titles": "|".join(batch),
             "props": "claims|sitelinks", "sitefilter": "jawiki", "format": "json",
         })
-        data = get_json(f"{WIKIDATA}?{query}") or {}
+        time.sleep(PAUSE)
+        data = get_json(f"{WIKIDATA}?{query}", required=False) or {}
         for entity in data.get("entities", {}).values():
             title = entity.get("sitelinks", {}).get("jawiki", {}).get("title")
             if not title:
@@ -153,7 +170,8 @@ def wikidata_info(titles: list[str]) -> dict[str, dict]:
 
 
 def summary_extract(title: str) -> str:
-    data = get_json(SUMMARY.format(title=urllib.parse.quote(title, safe="")))
+    time.sleep(PAUSE)
+    data = get_json(SUMMARY.format(title=urllib.parse.quote(title, safe="")), required=False)
     return (data or {}).get("extract", "")
 
 
