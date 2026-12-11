@@ -17,6 +17,10 @@ struct FuliccView: View {
     @State private var trendingCount = 0
     @State private var trendingBusy = false
     @State private var trendingFailed = false
+    @AppStorage(FK.clipboard, store: FuliccGroup.defaults) private var clipboard = true
+    @AppStorage(FK.clipLimit, store: FuliccGroup.defaults) private var clipLimit = 50
+    @State private var confirmClearClips = false
+    @State private var phraseCount = 0
     @State private var trial = ""
     @State private var lastSeen = 0.0
     @State private var fullAccess = false
@@ -37,6 +41,7 @@ struct FuliccView: View {
                 appearance
                 input
                 conversion
+                tools
                 dictionary
                 credits
             }
@@ -60,6 +65,12 @@ struct FuliccView: View {
         } message: {
             Text("削除すると、もう一度ダウンロードするまで変換できなくなります。")
         }
+        .alert("クリップボードの履歴を消しますか？", isPresented: $confirmClearClips) {
+            Button("消す", role: .destructive) { FuliccClipboard.clear() }
+            Button("キャンセル", role: .cancel) {}
+        } message: {
+            Text("固定したものは残ります。")
+        }
         .alert("学習をリセットしますか？", isPresented: $confirmReset) {
             Button("リセット", role: .destructive) { FuliccGroup.resetLearning() }
             Button("キャンセル", role: .cancel) {}
@@ -75,6 +86,33 @@ struct FuliccView: View {
         trendingUpdated = FuliccTrending.lastUpdate
         trendingCount = FuliccTrending.words().count
         if FuliccTrending.isDue { updateTrending() }
+        phraseCount = FuliccPhrases.load().count
+        if !FuliccEmojiData.isInstalled {
+            Task { try? await FuliccEmojiData.install() }
+        }
+    }
+
+    private var tools: some View {
+        Section {
+            NavigationLink {
+                FuliccPhrasesEditor()
+                    .onDisappear { phraseCount = FuliccPhrases.load().count }
+            } label: {
+                LabeledContent("定型文", value: "\(phraseCount)件")
+            }
+            Toggle(isOn: $clipboard) {
+                Text("クリップボードの履歴")
+                Text("キーボードを出したときに、コピーしていた文字を残します。")
+            }
+            if clipboard {
+                Stepper("残す数：\(clipLimit)件", value: $clipLimit, in: 10...200, step: 10)
+            }
+            Button("クリップボードの履歴を消す", role: .destructive) { confirmClearClips = true }
+        } header: {
+            Text("定型文とクリップボード")
+        } footer: {
+            Text("定型文は候補の欄の左端、クリップボードは左の列のいちばん上から。クリップボードの履歴は左右にスワイプで固定・削除できます。どちらもフルアクセスが必要です。")
+        }
     }
 
     private func updateTrending() {
@@ -345,9 +383,72 @@ struct FuliccView: View {
 
     private var credits: some View {
         Section {
-            Text("変換：AzooKeyKanaKanjiConverter（MIT）\n辞書：azooKey_dictionary_storage（Apache License 2.0）\n話題の言葉：Wikipedia（CC BY-SA）、Wikidata")
+            Text("変換：AzooKeyKanaKanjiConverter（MIT）\n辞書：azooKey_dictionary_storage（Apache License 2.0）\n話題の言葉：Wikipedia（CC BY-SA）、Wikidata\n絵文字：azooKey_emoji_dictionary_storage（Unicode CLDR）")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
+    }
+}
+
+/// 定型文: add, edit, reorder and delete. The keyboard reads the list each time it opens the panel.
+struct FuliccPhrasesEditor: View {
+    @State private var phrases: [FuliccPhrase] = FuliccPhrases.load()
+    @State private var editing: FuliccPhrase?
+    @State private var draft = ""
+    @State private var adding = false
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(phrases) { phrase in
+                    Button {
+                        draft = phrase.text
+                        editing = phrase
+                    } label: {
+                        Text(phrase.text)
+                            .foregroundStyle(.primary)
+                            .lineLimit(3)
+                    }
+                }
+                .onDelete { phrases.remove(atOffsets: $0); save() }
+                .onMove { phrases.move(fromOffsets: $0, toOffset: $1); save() }
+            } footer: {
+                Text("タップで編集、左にスワイプで削除。並べ替えは「編集」から。")
+            }
+        }
+        .navigationTitle("定型文")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { EditButton() }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("追加", systemImage: "plus") {
+                    draft = ""
+                    adding = true
+                }
+            }
+        }
+        .alert("定型文を追加", isPresented: $adding) {
+            TextField("文", text: $draft)
+            Button("追加") {
+                let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else { return }
+                phrases.append(FuliccPhrase(text: text))
+                save()
+            }
+            Button("キャンセル", role: .cancel) {}
+        }
+        .alert("定型文を編集", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
+            TextField("文", text: $draft)
+            Button("保存") {
+                let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard let editing, !text.isEmpty, let index = phrases.firstIndex(of: editing) else { return }
+                phrases[index].text = text
+                save()
+            }
+            Button("キャンセル", role: .cancel) {}
+        }
+    }
+
+    private func save() {
+        FuliccPhrases.save(phrases)
     }
 }

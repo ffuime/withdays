@@ -23,6 +23,11 @@ enum AppInfo {
 
     /// Newest first. Add an entry here with each release.
     static let changelog: [Release] = [
+        Release(version: "1.40.0", date: "2026.12.12", notes: [
+            "Fulicc：絵文字。縦に流れる一覧をアイコンだけのカテゴリで行き来でき、最近使ったものが先頭に。日本語で検索できる（ねこ → 🐱🐈）",
+            "Fulicc：クリップボード。キーボードを出すたびにコピーしていた文字を残し、左の列のいちばん上から入れられる。左右のスワイプで固定・削除",
+            "Fulicc：定型文。候補の欄の左端から一発で入力。QYOBI の Fulicc で追加・編集・並べ替え",
+        ]),
         Release(version: "1.39.0", date: "2026.12.12", notes: [
             "Fulicc：誤字訂正。フリックの方向や濁点のミスを直した候補を、魔法の杖のマーク付きで先頭に出す",
             "Fulicc：確定後の予測。確定したあと続きそうな言葉を候補の欄に横並びで出し、右端の ✕ で閉じる（設定でオフにできる）",

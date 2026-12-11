@@ -35,10 +35,22 @@ struct FuliccRootView: View {
     var body: some View {
         let palette = state.palette
         VStack(spacing: 0) {
-            FuliccCandidateBar()
-                .frame(height: FuliccSettings.barHeight)
+            Group {
+                if state.panel != nil || state.emojiSearching {
+                    FuliccPanelBar()
+                } else {
+                    FuliccCandidateBar()
+                }
+            }
+            .frame(height: FuliccSettings.barHeight)
             ZStack {
-                FuliccBoard()
+                if state.panel != nil {
+                    FuliccPanel()
+                        .transition(.opacity)
+                } else {
+                    FuliccBoard()
+                        .transition(.opacity)
+                }
                 if state.showAllCandidates {
                     FuliccAllCandidates()
                         .transition(.move(edge: .top).combined(with: .opacity))
@@ -103,9 +115,7 @@ struct FuliccCandidateBar: View {
 
     private var idle: some View {
         HStack(spacing: 0) {
-            FuliccBarButton(symbol: "text.bubble", label: "定型文") {}
-                .opacity(0.35)
-                .disabled(true)
+            FuliccBarButton(symbol: "text.bubble", label: "定型文") { state.togglePanel(.phrases) }
             cursorStrip
             FuliccBarButton(symbol: "keyboard.chevron.compact.down", label: "キーボードを閉じる") { state.dismiss() }
         }
@@ -305,9 +315,7 @@ struct FuliccBoard: View {
             let side = (geo.size.width - sp * 6) * 0.19
             HStack(alignment: .top, spacing: sp) {
                 VStack(spacing: sp) {
-                    FuliccSideKey(symbol: "doc.on.clipboard", label: "クリップボード") {}
-                        .opacity(0.4)
-                        .disabled(true)
+                    FuliccSideKey(symbol: "doc.on.clipboard", label: "クリップボード") { state.togglePanel(.clipboard) }
                         .frame(height: h)
                     FuliccSideKey(text: state.mode == .number ? (state.textMode == .kana ? "あいう" : "ABC") : "123", label: "数字と記号") {
                         state.toggleNumber()
@@ -325,9 +333,7 @@ struct FuliccBoard: View {
                         FuliccSideKey(text: "カナ", label: "カタカナにする") { state.katakana() }
                             .frame(height: h)
                     } else {
-                        FuliccSideKey(symbol: "face.smiling", label: "絵文字") {}
-                            .opacity(0.4)
-                            .disabled(true)
+                        FuliccSideKey(symbol: "face.smiling", label: "絵文字") { state.togglePanel(.emoji) }
                             .frame(height: h)
                     }
                 }

@@ -13,6 +13,10 @@ enum FK {
     static let typoCorrection = "fulicc.typoCorrection"
     static let trending = "fulicc.trending"
     static let trendingUpdated = "fulicc.state.trendingUpdated"
+    static let clipboard = "fulicc.clipboard"
+    static let clipLimit = "fulicc.clipLimit"
+    static let clipChangeCount = "fulicc.state.clipChangeCount"
+    static let recentEmoji = "fulicc.state.recentEmoji"
 
     /// Bumped when the app changes something the keyboard keeps (the dictionary, the learning).
     static let revision = "fulicc.state.revision"
@@ -29,6 +33,8 @@ enum FK {
         prediction: true,
         typoCorrection: true,
         trending: true,
+        clipboard: true,
+        clipLimit: 50,
     ]
 
     static let flickRange: ClosedRange<Double> = 10...40

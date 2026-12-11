@@ -71,6 +71,21 @@ final class FuliccState {
     var undoText: String?
     @ObservationIgnored private var undoTask: Task<Void, Never>?
 
+    enum Panel { case clipboard, phrases, emoji }
+
+    /// The clipboard, 定型文 or the emoji board, in place of the keys.
+    var panel: Panel?
+    var clips: [FuliccClip] = []
+    var phrases: [FuliccPhrase] = []
+    @ObservationIgnored lazy var emoji = FuliccEmoji()
+    var recentEmoji: [String] = UserDefaults.standard.stringArray(forKey: FK.recentEmoji) ?? []
+    /// The category the emoji board should scroll to.
+    var emojiCategory: String?
+    /// Searching emoji: the keys type into the search instead of the text field.
+    var emojiSearching = false
+    var emojiQuery = ""
+    var emojiResults: [String] = []
+
     var returnLabel = "改行"
     /// The key under the finger, so its row draws above the others.
     var activeKey: String?
@@ -89,6 +104,16 @@ final class FuliccState {
         defaults.set(hasFullAccess, forKey: FK.fullAccess)
         converter.reloadIfNeeded(revision: defaults.double(forKey: FK.revision))
         refreshContext()
+        if hasFullAccess {
+            phrases = FuliccPhrases.load()
+            captureClipboard()
+            if !FuliccEmojiData.isInstalled {
+                Task {
+                    guard (try? await FuliccEmojiData.install()) != nil else { return }
+                    emoji = FuliccEmoji()
+                }
+            }
+        }
         if hasFullAccess, dictionaryReady, FuliccTrending.isDue {
             Task {
                 guard (try? await FuliccTrending.update()) != nil else { return }
@@ -106,6 +131,8 @@ final class FuliccState {
         showAllCandidates = false
         undoText = nil
         dismissPredictions()
+        panel = nil
+        emojiSearching = false
     }
 
     /// The return key says what the field asks for.
@@ -135,6 +162,7 @@ final class FuliccState {
     }
 
     func type(_ text: String) {
+        if emojiSearching { return searchEmoji(emojiQuery + text) }
         undoText = nil
         dismissPredictions()
         if let selected, candidates.indices.contains(selected) {
@@ -150,12 +178,14 @@ final class FuliccState {
     }
 
     private var lastCharacter: Character? {
+        if emojiSearching { return emojiQuery.last }
         if isComposing { return composing.convertTargetBeforeCursor.last }
         return proxy?.documentContextBeforeInput?.last
     }
 
     private func modifyLast(_ transform: (Character) -> Character?) {
         guard let last = lastCharacter, let new = transform(last) else { return }
+        if emojiSearching { return searchEmoji(String(emojiQuery.dropLast()) + String(new)) }
         if isComposing {
             selected = nil
             composing.deleteBackwardFromCursorPosition(count: 1)
@@ -315,6 +345,7 @@ final class FuliccState {
     /// 空白: half width, or full width when flicked left. While composing, 次候補.
     func space(fullWidth: Bool) {
         feedback()
+        if emojiSearching { return }
         undoText = nil
         dismissPredictions()
         if isComposing, mode == .kana {
@@ -332,6 +363,7 @@ final class FuliccState {
 
     func returnKey() {
         feedback()
+        if emojiSearching { return endEmojiSearch() }
         undoText = nil
         dismissPredictions()
         if isComposing { return commitRaw() }
@@ -341,6 +373,7 @@ final class FuliccState {
     // MARK: Deleting
 
     func backspace() {
+        if emojiSearching { return searchEmoji(String(emojiQuery.dropLast())) }
         undoText = nil
         dismissPredictions()
         if isComposing {
@@ -358,6 +391,7 @@ final class FuliccState {
     /// ⌫ flicked left: everything before the cursor, with a moment to take it back.
     func deleteToStart() {
         feedback()
+        if emojiSearching { return searchEmoji("") }
         dismissPredictions()
         if isComposing {
             composing = ComposingText()
