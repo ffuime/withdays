@@ -222,6 +222,11 @@ enum MoFormat {
         return formatter
     }()
 
+    /// +500 for income, -3,000 for spending.
+    static func signed(_ record: MoRecord) -> String {
+        (record.kind == .income ? "+" : "-") + amount(record.amount)
+    }
+
     /// Axis labels: 3,000 / 1.2万.
     static func compact(_ value: Int) -> String {
         guard value >= 10_000 else { return amount(value) }

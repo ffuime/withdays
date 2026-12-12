@@ -1,15 +1,17 @@
 import SwiftUI
 
-/// The month with each day's spending (red) and income (green); the chosen day's records below.
-/// Swipe a record left to delete it, right to edit it.
+/// Daito's month with each day's spending (left, red) and income (right, green); a band with the chosen day and its
+/// balance; that day's records below. Swipe a record left to delete it (after asking), right to edit it.
 struct MoCalendarView: View {
-    @Environment(\.backToWithDays) private var backToWithDays
+    var onSidebar: () -> Void
+
     @Environment(MoStore.self) private var mo
     @Environment(ToastCenter.self) private var toasts
     @AppStorage(SettingsKey.weekStart, store: AppGroup.defaults) private var weekStart = 1
     @State private var offset = 0
     @State private var selectedDate = CalendarMath.startOfDay(.now)
     @State private var editing: MoRecord?
+    @State private var deleting: MoRecord?
     private let baseMonth = CalendarMath.startOfMonth(.now)
 
     private static let range = -600...600
@@ -33,18 +35,16 @@ struct MoCalendarView: View {
             .tabViewStyle(.page(indexDisplayMode: .never))
             .frame(height: Self.rowHeight * 6)
 
-            monthTotals
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-
+            dayBand
             dayList
         }
         .sensoryFeedback(.selection, trigger: selectedDate)
         .toolbar {
-            WithDaysBackItem(action: backToWithDays)
+            WithDaysBackItem(action: onSidebar)
             ToolbarItem(placement: .topBarLeading) {
                 Text(Fmt.monthTitle(month(offset)))
                     .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(Color.brand)
                     .monospacedDigit()
                     .contentTransition(.numericText(value: Double(offset)))
                     .animation(.snappy, value: offset)
@@ -52,13 +52,21 @@ struct MoCalendarView: View {
             }
             .sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .topBarTrailing) {
-                Button(action: backToToday) {
-                    Image(systemName: "arrow.uturn.left")
-                }
+                Button("今日", systemImage: "arrow.uturn.left", action: backToToday)
             }
         }
         .sheet(item: $editing) { record in
             MoRecordEditor(record: record)
+        }
+        .alert("この記録を削除しますか？", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
+            Button("削除", role: .destructive) {
+                if let deleting { delete(deleting) }
+            }
+            Button("キャンセル", role: .cancel) {}
+        } message: {
+            if let deleting {
+                Text("\(deleting.category)　\(MoFormat.signed(deleting))")
+            }
         }
     }
 
@@ -73,107 +81,81 @@ struct MoCalendarView: View {
         }
     }
 
-    /// The shown month's 支出 / 収入 / 収支 in one strip under the grid.
-    private var monthTotals: some View {
-        let start = month(offset)
-        let records = mo.records(from: start, to: CalendarMath.addMonths(1, to: start))
-        let expense = records.filter { $0.kind == .expense }.reduce(0) { $0 + $1.amount }
-        let income = records.filter { $0.kind == .income }.reduce(0) { $0 + $1.amount }
-        let balance = income - expense
-        return HStack(spacing: 0) {
-            monthTotal("支出", "¥\(MoFormat.amount(expense))", .moExpense)
-            monthTotal("収入", "¥\(MoFormat.amount(income))", .moIncome)
-            monthTotal("収支", "\(balance > 0 ? "+" : balance < 0 ? "-" : "")¥\(MoFormat.amount(abs(balance)))",
-                       balance >= 0 ? .moIncome : .moExpense)
-        }
-        .padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(.secondarySystemBackground)))
-        .animation(.snappy, value: offset)
-    }
-
-    private func monthTotal(_ title: String, _ value: String, _ color: Color) -> some View {
-        VStack(spacing: 1) {
-            Text(title)
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(MoFormat.number(15))
+    /// The chosen day, colored like Daito's band, and its balance on the right.
+    private var dayBand: some View {
+        let records = mo.records(on: selectedDate)
+        let net = records.reduce(0) { $0 + ($1.kind == .income ? $1.amount : -$1.amount) }
+        return HStack(spacing: 8) {
+            Text(Fmt.fullDate(selectedDate))
                 .monospacedDigit()
-                .foregroundStyle(color)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
+                .foregroundStyle(Color.dayNumber(weekday: CalendarMath.weekday(selectedDate), isHoliday: false))
+                .contentTransition(.numericText(value: selectedDate.timeIntervalSince1970))
+            Spacer(minLength: 8)
+            if !records.isEmpty {
+                Text(net == 0 ? "±0" : "\(net > 0 ? "+" : "-")\(MoFormat.amount(abs(net)))")
+                    .monospacedDigit()
+                    .foregroundStyle(net > 0 ? Color.moIncome : net < 0 ? Color.moExpense : Color.secondary)
+                    .contentTransition(.numericText(value: Double(net)))
+            }
         }
-        .frame(maxWidth: .infinity)
+        .font(.system(size: 13, weight: .semibold))
+        .animation(.snappy, value: selectedDate)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .background(Color(.secondarySystemBackground))
     }
 
     private var dayList: some View {
         let records = mo.records(on: selectedDate)
-        let net = records.reduce(0) { $0 + ($1.kind == .income ? $1.amount : -$1.amount) }
-        return VStack(spacing: 0) {
-            HStack {
-                Text(Fmt.fullDate(selectedDate))
-                    .font(.system(size: 16, weight: .bold))
-                Spacer()
-                if !records.isEmpty {
-                    Text(net == 0 ? "¥0" : "\(net > 0 ? "+" : "-")\(MoFormat.amount(abs(net)))")
-                        .font(MoFormat.number(18))
-                        .monospacedDigit()
-                        .foregroundStyle(net > 0 ? Color.moIncome : net < 0 ? Color.moExpense : Color.secondary)
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 12)
-            .padding(.bottom, 4)
-
-            List {
-                ForEach(records) { record in
-                    row(record)
-                        .contentShape(Rectangle())
-                        .onTapGesture { editing = record }
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) { delete(record) } label: {
-                                Image(systemName: "trash")
-                            }
-                            .tint(.red)
+        return List {
+            ForEach(records) { record in
+                row(record)
+                    .contentShape(Rectangle())
+                    .onTapGesture { editing = record }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button { deleting = record } label: {
+                            Image(systemName: "trash")
                         }
-                        .swipeActions(edge: .leading) {
-                            Button { editing = record } label: {
-                                Image(systemName: "pencil.and.outline")
-                            }
-                            .tint(.brand)
+                        .tint(.red)
+                    }
+                    .swipeActions(edge: .leading) {
+                        Button { editing = record } label: {
+                            Image(systemName: "pencil")
                         }
-                }
+                        .tint(.brand)
+                    }
             }
-            .listStyle(.plain)
-            .overlay {
-                if records.isEmpty {
-                    Text("この日の記録はありません")
-                        .font(.system(size: 14))
-                        .foregroundStyle(.secondary)
-                }
+        }
+        .listStyle(.plain)
+        .overlay {
+            if records.isEmpty {
+                Text("この日の記録はありません")
+                    .font(.system(size: 14))
+                    .foregroundStyle(.secondary)
             }
         }
     }
 
     private func row(_ record: MoRecord) -> some View {
         HStack(spacing: 12) {
-            MoIcon(name: record.icon, size: 20)
+            MoIcon(name: record.icon, size: 19)
                 .foregroundStyle(record.kind.color)
-                .frame(width: 40, height: 40)
-                .background(Circle().fill(record.kind.color.opacity(0.1)))
-            VStack(alignment: .leading, spacing: 2) {
+                .frame(width: 38, height: 38)
+                .background(Circle().fill(record.kind.color.opacity(0.12)))
+            VStack(alignment: .leading, spacing: 1) {
                 Text(record.category)
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: 15, weight: .semibold))
+                    .lineLimit(1)
                 if !record.memo.isEmpty {
                     Text(record.memo)
-                        .font(.system(size: 12))
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
             }
             Spacer(minLength: 8)
-            Text(MoFormat.amount(record.amount))
-                .font(MoFormat.number(20))
+            Text(MoFormat.signed(record))
+                .font(MoFormat.number(18))
                 .monospacedDigit()
                 .foregroundStyle(record.kind.color)
         }
@@ -240,21 +222,18 @@ private struct MoMonthGrid: View {
                 .background { if isToday { Circle().fill(Color.brand) } }
                 .padding(.leading, 2)
                 .padding(.top, 1)
-            VStack(alignment: .trailing, spacing: 0) {
-                if let totals, totals.expense > 0 {
-                    Text(MoFormat.amount(totals.expense))
-                        .foregroundStyle(Color.moExpense)
-                }
-                if let totals, totals.income > 0 {
-                    Text(MoFormat.amount(totals.income))
-                        .foregroundStyle(Color.moIncome)
-                }
+            VStack(spacing: 0) {
+                Text(totals.map { $0.expense > 0 ? "-" + MoFormat.amount($0.expense) : " " } ?? " ")
+                    .foregroundStyle(Color.moExpense)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(totals.map { $0.income > 0 ? "+" + MoFormat.amount($0.income) : " " } ?? " ")
+                    .foregroundStyle(Color.moIncome)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .font(.system(size: 11, weight: .semibold))
             .monospacedDigit()
             .lineLimit(1)
             .minimumScaleFactor(0.55)
-            .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(.horizontal, 3)
             .padding(.top, GridMetrics.laneTop)
         }

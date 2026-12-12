@@ -4,7 +4,7 @@ import SwiftUI
 /// A month's balance and where the money went / came from. Swipe sideways (or use the arrows) for other months.
 /// A month runs from the start day set in Settings (every month on day x) to the day before it next month.
 struct MoStatsView: View {
-    @Environment(\.backToWithDays) private var backToWithDays
+    var onSidebar: () -> Void
     @AppStorage(SettingsKey.moMonthStart) private var startDay = 1
     @State private var offset = 0
 
@@ -21,10 +21,11 @@ struct MoStatsView: View {
         .sensoryFeedback(.selection, trigger: offset)
         // The same bar as the calendar's: month on the left, arrows on the right.
         .toolbar {
-            WithDaysBackItem(action: backToWithDays)
+            WithDaysBackItem(action: onSidebar)
             ToolbarItem(placement: .topBarLeading) {
                 Text(title(period(offset)))
                     .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(Color.brand)
                     .monospacedDigit()
                     .contentTransition(.numericText(value: Double(offset)))
                     .animation(.snappy, value: offset)
@@ -81,12 +82,10 @@ private struct MoStatsPage: View {
         let records = mo.records(from: period.start, to: period.end)
         let expense = Self.sum(records, .expense)
         let income = Self.sum(records, .income)
-        let previous = mo.records(from: CalendarMath.addMonths(-1, to: period.start), to: period.start)
 
         ScrollView {
             VStack(spacing: 14) {
-                summary(expense: expense, income: income, previousExpense: Self.sum(previous, .expense))
-                MoDailyChart(period: period, records: records)
+                summary(expense: expense, income: income)
                 MoBreakdown(side: $side, records: records, total: side == .expense ? expense : income)
             }
             .padding(.horizontal, 16)
@@ -99,20 +98,10 @@ private struct MoStatsPage: View {
         records.filter { $0.kind == kind }.reduce(0) { $0 + $1.amount }
     }
 
-    /// 収支 large, then 支出 and 収入 side by side, then the pace: per day and against last month.
-    private func summary(expense: Int, income: Int, previousExpense: Int) -> some View {
+    /// 収支 large (green when ahead, red when behind), then 支出 and 収入 side by side.
+    private func summary(expense: Int, income: Int) -> some View {
         let balance = income - expense
-        let today = CalendarMath.startOfDay(.now)
-        let running = today >= period.start && today < period.end
-        let days = max(1, running
-            ? CalendarMath.days(from: period.start, to: today) + 1
-            : CalendarMath.days(from: period.start, to: period.end))
-        let difference = expense - previousExpense
         let sign = balance > 0 ? "+" : balance < 0 ? "-" : ""
-        let differenceText = previousExpense == 0 && expense == 0
-            ? "—"
-            : "\(difference > 0 ? "+" : difference < 0 ? "-" : "±")¥\(MoFormat.amount(abs(difference)))"
-        let differenceColor: Color = difference > 0 ? .moExpense : difference < 0 ? .moIncome : .secondary
         return VStack(spacing: 14) {
             VStack(spacing: 2) {
                 Text("収支")
@@ -121,18 +110,14 @@ private struct MoStatsPage: View {
                 Text("\(sign)¥\(MoFormat.amount(abs(balance)))")
                     .font(MoFormat.number(44))
                     .monospacedDigit()
-                    .foregroundStyle(balance >= 0 ? Color.moIncome : Color.moExpense)
+                    .foregroundStyle(balance > 0 ? Color.moIncome : balance < 0 ? Color.moExpense : Color.primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
+                    .contentTransition(.numericText(value: Double(balance)))
             }
             HStack(spacing: 10) {
                 tile(.expense, expense)
                 tile(.income, income)
-            }
-            HStack(spacing: 0) {
-                pace("1日あたりの支出", "¥\(MoFormat.amount(expense / days))", color: .primary)
-                Divider().frame(height: 30)
-                pace("先月の支出と比べて", differenceText, color: differenceColor)
             }
         }
         .padding(16)
@@ -156,78 +141,9 @@ private struct MoStatsPage: View {
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(kind.color.opacity(0.1)))
     }
 
-    private func pace(_ title: String, _ value: String, color: Color) -> some View {
-        VStack(spacing: 2) {
-            Text(title)
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(MoFormat.number(17))
-                .monospacedDigit()
-                .foregroundStyle(color)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-        }
-        .frame(maxWidth: .infinity)
-    }
 }
 
-/// Each day's spending in the month as bars, today's darker.
-private struct MoDailyChart: View {
-    let period: MoPeriod
-    let records: [MoRecord]
-
-    private struct Day: Identifiable {
-        let date: Date
-        let amount: Int
-        var id: Date { date }
-    }
-
-    private var days: [Day] {
-        let count = max(1, CalendarMath.days(from: period.start, to: period.end))
-        var totals: [Date: Int] = [:]
-        for record in records where record.kind == .expense {
-            totals[CalendarMath.startOfDay(record.date), default: 0] += record.amount
-        }
-        return (0..<count).map { offset in
-            let date = CalendarMath.addDays(offset, to: period.start)
-            return Day(date: date, amount: totals[date] ?? 0)
-        }
-    }
-
-    var body: some View {
-        let today = CalendarMath.startOfDay(.now)
-        VStack(alignment: .leading, spacing: 10) {
-            Text("毎日の支出")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(.secondary)
-            Chart(days) { day in
-                BarMark(x: .value("日", day.date, unit: .day), y: .value("支出", day.amount))
-                    .foregroundStyle(CalendarMath.isSameDay(day.date, today) ? Color.moExpense : Color.moExpense.opacity(0.45))
-                    .cornerRadius(2)
-            }
-            .chartXAxis {
-                AxisMarks(values: .stride(by: .day, count: 7)) { _ in
-                    AxisValueLabel(format: .dateTime.day(), centered: true)
-                }
-            }
-            .chartYAxis {
-                AxisMarks(position: .trailing) { value in
-                    AxisGridLine()
-                    AxisValueLabel {
-                        if let amount = value.as(Int.self) { Text(MoFormat.compact(amount)) }
-                    }
-                }
-            }
-            .frame(height: 140)
-        }
-        .padding(16)
-        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color(.secondarySystemBackground)))
-    }
-}
-
-/// One side's categories (支出 / 収入, switched at the top): a donut, then each category with its share as a bar.
-/// Tapping a category lists its records.
+/// Where the money went (or came from): a ring with the total in the middle; touching a slice names its category.
 private struct MoBreakdown: View {
     @Binding var side: MoKind
     let records: [MoRecord]
@@ -235,6 +151,7 @@ private struct MoBreakdown: View {
 
     @Environment(MoStore.self) private var mo
     @State private var opened: Slice?
+    @State private var angle: Int?
 
     struct Slice: Identifiable {
         let label: String
@@ -310,18 +227,24 @@ private struct MoBreakdown: View {
                     .stroke(Color(.systemGray5), lineWidth: 24)
                     .padding(12)
             } else {
+                let chosen = Self.slice(at: angle, in: slices)
                 Chart(slices) { slice in
-                    SectorMark(angle: .value("金額", slice.amount), innerRadius: .ratio(0.66), angularInset: 1.5)
+                    SectorMark(angle: .value("金額", slice.amount), innerRadius: .ratio(0.66),
+                               outerRadius: .ratio(chosen?.id == slice.id ? 1 : 0.94), angularInset: 1.5)
                         .cornerRadius(3)
                         .foregroundStyle(slice.color)
+                        .opacity(chosen == nil || chosen?.id == slice.id ? 1 : 0.4)
                 }
                 .chartLegend(.hidden)
+                .chartAngleSelection(value: $angle)
+                .animation(.snappy(duration: 0.2), value: chosen?.id)
             }
             VStack(spacing: 2) {
                 Text(side.label)
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(.secondary)
                 Text("¥\(MoFormat.amount(total))")
+                    .contentTransition(.numericText(value: Double(total)))
                     .font(MoFormat.number(22))
                     .monospacedDigit()
                     .foregroundStyle(side.color)
@@ -329,7 +252,47 @@ private struct MoBreakdown: View {
                     .minimumScaleFactor(0.5)
             }
             .frame(width: 110)
+            .allowsHitTesting(false)
         }
+        .overlay(alignment: .top) {
+            if let chosen = Self.slice(at: angle, in: slices) {
+                tooltip(chosen)
+                    .offset(y: -6)
+                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            }
+        }
+        .animation(.snappy(duration: 0.2), value: angle == nil)
+    }
+
+    /// The slice under the finger: the angle value runs through the amounts in order.
+    private static func slice(at angle: Int?, in slices: [Slice]) -> Slice? {
+        guard let angle else { return nil }
+        var running = 0
+        for slice in slices {
+            running += slice.amount
+            if angle <= running { return slice }
+        }
+        return slices.last
+    }
+
+    private func tooltip(_ slice: Slice) -> some View {
+        let share = Double(slice.amount) / Double(max(total, 1))
+        return HStack(spacing: 8) {
+            MoIcon(name: slice.icon, size: 14)
+                .foregroundStyle(.white)
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(slice.color))
+            Text(slice.label)
+                .font(.system(size: 14, weight: .bold))
+            Text("¥\(MoFormat.amount(slice.amount))・\(Int((share * 100).rounded()))%")
+                .font(MoFormat.number(13))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .glassEffect(.regular, in: .capsule)
+        .fixedSize()
     }
 
     private func row(_ slice: Slice) -> some View {

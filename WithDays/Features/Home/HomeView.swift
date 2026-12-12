@@ -101,9 +101,6 @@ struct HomeView: View {
                 MoView {
                     AppShell.shared.openSidebar()
                 }
-                .environment(\.backToWithDays, {
-                    AppShell.shared.openSidebar()
-                })
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if isGo {
                 GoView {
