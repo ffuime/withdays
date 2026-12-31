@@ -123,11 +123,20 @@ struct SettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(AppSettings.autoSleepKey) private var autoSleep = true
     @AppStorage(AppSettings.portraitTeamKey) private var portraitTeam = false
+    @AppStorage(AppSettings.appearanceKey) private var appearance = "system"
     @State private var showThe1900 = false
 
     var body: some View {
         NavigationStack {
             Form {
+                Section("外観") {
+                    Picker("外観", selection: $appearance) {
+                        Text("システム").tag("system")
+                        Text("ライト").tag("light")
+                        Text("ダーク").tag("dark")
+                    }
+                    .pickerStyle(.segmented)
+                }
                 Section {
                     Toggle("自動スリープ", isOn: $autoSleep)
                 } footer: {
@@ -180,6 +189,9 @@ struct SettingsSheet: View {
                     CloseToolbarButton { dismiss() }
                 }
             }
+        }
+        .onChange(of: appearance) { _, value in
+            AppSettings.applyAppearance(value)
         }
         .onChange(of: autoSleep) { _, value in
             AppSettings.applyAutoSleep(value)

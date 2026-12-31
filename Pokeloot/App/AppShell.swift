@@ -1,32 +1,16 @@
-import AppIntents
 import SwiftUI
 import UIKit
 
-/// The two apps that share this one: WithDays (the calendar and its services) and Pokéloot.
-enum ShellApp: String {
-    case withDays, pokeloot
-}
-
-/// Which app fills the screen, and the sidebar that switches between their screens.
 @MainActor
 @Observable
 final class AppShell {
     static let shared = AppShell()
-    private static let appKey = "shellApp"
 
-    var app: ShellApp = ShellApp(rawValue: UserDefaults.standard.string(forKey: AppShell.appKey) ?? "") ?? .withDays {
-        didSet { UserDefaults.standard.set(app.rawValue, forKey: Self.appKey) }
-    }
-    /// The WithDays screen showing (HomeView keeps it current), for the sidebar's highlight.
-    var withDaysMode = UserDefaults.standard.string(forKey: SettingsKey.homeMode) ?? HomeMode.calendar.rawValue
     var drawerOpen = false
-    /// Lirio is on screen: the whole app goes dark, so the status bar is white over its artwork.
-    var showsLirio: Bool { app == .withDays && withDaysMode == HomeMode.lirio.rawValue }
     var dragX: CGFloat = 0
     var dragging = false
     var drawerWidth: CGFloat = 320
 
-    /// Opens the sidebar; a sheet in front is closed first, so the sidebar isn't hidden behind it.
     func openSidebar() {
         if let root = Self.keyWindow?.rootViewController, root.presentedViewController != nil {
             root.dismiss(animated: true) {
@@ -78,9 +62,6 @@ final class AppShell {
     }
 }
 
-/// The swipe in from the very left edge that opens the sidebar, on the whole window. A navigation
-/// stack's swipe back goes first (so it still goes back inside a service), and every other pan waits
-/// for this one (so the calendar's paging gives way at the edge).
 final class SidebarEdgePan: NSObject, UIGestureRecognizerDelegate {
     static let shared = SidebarEdgePan()
     private weak var window: UIWindow?
@@ -139,7 +120,6 @@ final class SidebarEdgePan: NSObject, UIGestureRecognizerDelegate {
     }
 }
 
-/// Puts the edge swipe on the window as soon as the app has one.
 private struct SidebarEdgeInstaller: UIViewRepresentable {
     final class Probe: UIView {
         override func didMoveToWindow() {
@@ -157,7 +137,6 @@ private struct SidebarEdgeInstaller: UIViewRepresentable {
     func updateUIView(_ uiView: Probe, context: Context) {}
 }
 
-/// The whole app: the sidebar behind, and WithDays or Pokéloot in front, pushed aside while it's open.
 struct AppShellView: View {
     private var shell: AppShell { .shared }
 
@@ -171,12 +150,17 @@ struct AppShellView: View {
             ZStack(alignment: .topLeading) {
                 Palette.card.ignoresSafeArea()
 
-                ShellSidebar()
+                HistoryDrawer(
+                    isOpen: shell.drawerOpen,
+                    close: { shell.closeSidebar() },
+                    dragChanged: { shell.closeDragChanged($0) },
+                    dragEnded: { shell.closeDragEnded($0, projected: $1) }
+                )
                     .frame(width: width)
                     .offset(x: (progress - 1) * width * 0.3)
                     .opacity(0.4 + 0.6 * progress)
 
-                content
+                PokelootRootView()
                     .frame(width: geometry.size.width, height: geometry.size.height)
                     .allowsHitTesting(progress < 0.01)
                     .overlay {
@@ -202,21 +186,6 @@ struct AppShellView: View {
         .background(SidebarEdgeInstaller())
     }
 
-    private var content: some View {
-        ZStack {
-            if shell.app == .pokeloot {
-                PokelootRootView()
-                    .tint(Palette.accent)
-                    .transition(.opacity)
-            } else {
-                WithDaysRootView()
-                    .tint(.brand)
-                    .transition(.opacity)
-            }
-        }
-        .animation(.easeInOut(duration: 0.3), value: shell.app)
-    }
-
     private var closeGesture: some Gesture {
         DragGesture(minimumDistance: 12, coordinateSpace: .global)
             .onChanged { value in
@@ -229,63 +198,12 @@ struct AppShellView: View {
     }
 }
 
-/// What the sidebar shows: Pokéloot's (the list of apps over its history) or WithDays' (the list of apps).
-struct ShellSidebar: View {
-    private var shell: AppShell { .shared }
-
-    var body: some View {
-        if shell.app == .pokeloot {
-            HistoryDrawer(
-                isOpen: shell.drawerOpen,
-                close: { shell.closeSidebar() },
-                dragChanged: { shell.closeDragChanged($0) },
-                dragEnded: { shell.closeDragEnded($0, projected: $1) }
-            )
-        } else {
-            WithDaysSidebar()
-        }
-    }
-}
-
-struct WithDaysSidebar: View {
-    @State private var dragAccepted: Bool?
-
-    var body: some View {
-        List {
-            AppSwitcherSections(close: { AppShell.shared.closeSidebar() })
-        }
-        .modifier(SidebarListStyle())
-        .background(Palette.card.ignoresSafeArea())
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 14, coordinateSpace: .global)
-                .onChanged { value in
-                    if dragAccepted == nil {
-                        dragAccepted = abs(value.translation.width) > abs(value.translation.height) && value.translation.width < 0
-                    }
-                    if dragAccepted == true { AppShell.shared.closeDragChanged(value.translation.width) }
-                }
-                .onEnded { value in
-                    if dragAccepted == true {
-                        AppShell.shared.closeDragEnded(value.translation.width, projected: value.predictedEndTranslation.width)
-                    }
-                    dragAccepted = nil
-                }
-        )
-    }
-}
-
-/// Every screen of both apps, as list sections under a heading for each app. A heading folds its section
-/// away the way a list does.
 struct AppSwitcherSections: View {
     @Environment(AppModel.self) private var model
     @Environment(StatsModel.self) private var stats
-    /// Plain state (saved on change) so folding animates; @AppStorage updates don't carry the animation.
     @State private var pokelootOpen = UserDefaults.standard.object(forKey: "sidebarPokelootOpen") as? Bool ?? true
-    @State private var withDaysOpen = UserDefaults.standard.object(forKey: "sidebarWithDaysOpen") as? Bool ?? true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let close: () -> Void
-
-    private var shell: AppShell { .shared }
 
     private struct PokelootItem: Identifiable {
         let id: AppMode
@@ -303,14 +221,10 @@ struct AppSwitcherSections: View {
         PokelootItem(id: .box, title: "PokéBox", subtitle: "ポケモン・チーム管理", symbol: "cube.box", image: nil, tint: Color(hex: 0x20A6A6)),
     ]
 
-    private var services: [WithDaysService] {
-        ServiceShelf.shared.orderedServices
-    }
-
     var body: some View {
         Section(isExpanded: $pokelootOpen) {
             ForEach(pokelootItems) { item in
-                row(title: item.title, subtitle: item.subtitle, current: shell.app == .pokeloot && stats.mode == item.id) {
+                row(title: item.title, subtitle: item.subtitle, current: stats.mode == item.id) {
                     Group {
                         if let image = item.image {
                             Icon(name: image, size: 18)
@@ -329,30 +243,7 @@ struct AppSwitcherSections: View {
         } header: {
             heading("Pokéloot", open: $pokelootOpen)
         }
-        Section(isExpanded: $withDaysOpen) {
-            row(title: "Daito", subtitle: "Appleのカレンダーと同期する月表示カレンダー", current: isCurrent(.calendar)) {
-                ServiceIcon(name: "ServiceIconDaito", size: 36)
-            } action: {
-                openWithDays(.calendar)
-            }
-            ForEach(services) { service in
-                row(title: service.name, subtitle: service.summary, current: isCurrent(service.mode)) {
-                    ServiceIcon(name: service.icon, size: 36)
-                } action: {
-                    openWithDays(service.mode)
-                }
-            }
-        } header: {
-            heading("QYOBI", open: $withDaysOpen)
-        }
         .onChange(of: pokelootOpen) { _, open in UserDefaults.standard.set(open, forKey: "sidebarPokelootOpen") }
-        .onChange(of: withDaysOpen) { _, open in UserDefaults.standard.set(open, forKey: "sidebarWithDaysOpen") }
-    }
-
-    private func isCurrent(_ mode: HomeMode) -> Bool {
-        guard shell.app == .withDays else { return false }
-        if mode == .gallery && shell.withDaysMode == HomeMode.holder.rawValue { return true }
-        return shell.withDaysMode == mode.rawValue
     }
 
     private func heading(_ title: String, open: Binding<Bool>) -> some View {
@@ -412,62 +303,14 @@ struct AppSwitcherSections: View {
     private func openPokeloot(_ mode: AppMode) {
         close()
         Haptics.play(.medium)
+        guard mode != stats.mode else { return }
         withAnimation(.easeInOut(duration: 0.35)) {
-            shell.app = .pokeloot
-            if mode != stats.mode {
-                switch mode {
-                case .fire: stats.exit()
-                case .stats: stats.enter(from: model)
-                case .box: stats.openBox()
-                case .data: stats.openData()
-                }
+            switch mode {
+            case .fire: stats.exit()
+            case .stats: stats.enter(from: model)
+            case .box: stats.openBox()
+            case .data: stats.openData()
             }
         }
-    }
-
-    private func openWithDays(_ mode: HomeMode) {
-        close()
-        Haptics.play(.medium)
-        HomeModeRequest.open(mode)
-    }
-}
-
-/// The home screen's quick actions (holding the app icon).
-@MainActor
-enum ShellLaunch {
-    static let pokelootType = "com.ffuime.withdays.pokeloot"
-
-    @discardableResult
-    static func handle(_ type: String) -> Bool {
-        switch type {
-        case pokelootType:
-            AppShell.shared.app = .pokeloot
-        case The1900Launch.shortcutType:
-            AppShell.shared.app = .pokeloot
-            The1900Launch.shared.open = true
-        default:
-            return false
-        }
-        return true
-    }
-}
-
-struct OpenPokelootIntent: AppIntent {
-    static let title: LocalizedStringResource = "Pokélootを開く"
-    static let description = IntentDescription("Pokéloot（PokéFire・PokéStats・PokéData・PokéBox）を直接開きます。")
-    static let openAppWhenRun = true
-
-    @MainActor
-    func perform() async throws -> some IntentResult {
-        AppShell.shared.app = .pokeloot
-        return .result()
-    }
-}
-
-/// Hands the quick action the app was opened or brought back with to `ShellLaunch`.
-final class WithDaysSceneDelegate: NSObject, UIWindowSceneDelegate {
-    func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {
-        let type = shortcutItem.type
-        completionHandler(MainActor.assumeIsolated { ShellLaunch.handle(type) })
     }
 }

@@ -1,17 +1,16 @@
-name: WithDays
+name: Pokeloot
 options:
   bundleIdPrefix: com.ffuime
+  developmentLanguage: ja
   deploymentTarget:
     iOS: "26.0"
   createIntermediateGroups: true
 
 settings:
   base:
-    MARKETING_VERSION: "1.41.0"
+    MARKETING_VERSION: "1.42.0"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
-  # Release is built for size: optimised for size, symbols stripped from the binaries (CI builds with
-  # `build`, not `archive`, so stripping has to be switched on here), no dSYM, asset catalogs packed small.
   configs:
     Release:
       SWIFT_OPTIMIZATION_LEVEL: "-Osize"
@@ -24,176 +23,42 @@ settings:
       DEBUG_INFORMATION_FORMAT: dwarf
       ASSETCATALOG_COMPILER_OPTIMIZATION: space
 
-packages:
-  SlidesFeature:
-    path: SlidesFeature
-  # Fulicc's kana-kanji converter (MIT), without its bundled dictionary: QYOBI downloads that into the App Group.
-  # Pinned: 0.x minors can change the API.
-  AzooKeyKanaKanjiConverter:
-    url: https://github.com/azooKey/AzooKeyKanaKanjiConverter
-    exactVersion: 0.11.2
-
 targets:
-  WithDays:
+  Pokeloot:
     type: application
     platform: iOS
     sources:
-      - path: WithDays
-      # Pokéloot (PokéFire, PokéStats, PokéData, PokéBox): its code, images and game data.
       - path: Pokeloot
-      # Fulicc's settings keys and shared storage, shared with the keyboard through the App Group.
-      - path: Fulicc/Shared
+    scheme: {}
     info:
-      path: WithDays/Info.plist
+      path: Pokeloot/Info.plist
       properties:
-        CFBundleDisplayName: QYOBI
+        CFBundleDisplayName: Pokéloot
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: ja
+        CFBundleLocalizations:
+          - ja
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
-        # Portrait everywhere; Slides' player turns to landscape (the app delegate decides, per moment).
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-          - UIInterfaceOrientationLandscapeLeft
-          - UIInterfaceOrientationLandscapeRight
         ITSAppUsesNonExemptEncryption: false
-        NSCalendarsFullAccessUsageDescription: Appleのカレンダーの予定を表示・追加・編集するために使います。
-        NSCalendarsUsageDescription: Appleのカレンダーの予定を表示・追加・編集するために使います。
-        NSCalendarsWriteOnlyAccessUsageDescription: Appleのカレンダーに予定を追加するために使います。
-        NSRemindersFullAccessUsageDescription: ToDoとしてAppleのリマインダーを表示・追加・編集するために使います。
-        NSRemindersUsageDescription: ToDoとしてAppleのリマインダーを表示・追加・編集するために使います。
-        NSLocationWhenInUseUsageDescription: Goで最寄り駅から電車の時刻を調べるために使います。
-        NSCameraUsageDescription: Dott・Notoで書類をスキャンし、Notoで写真を撮って貼り付け、Pictaで写真を撮るために使います。
-        NSFaceIDUsageDescription: Pictaのロックしたアルバムと、Notoのロックしたメモを開くために使います。
-        NSAppleMusicUsageDescription: GoとLirioで再生中の曲と歌詞を表示し、再生・一時停止・スキップ・シャッフル・再生位置の変更を操作するために使います。
-        NSPhotoLibraryAddUsageDescription: Formaで書き出したスライドの画像や、Pictaの写真、Pokélootのポケモンのカードを写真に保存するために使います。
-        # Notes are kept in Documents and shown in the Files app.
-        UIFileSharingEnabled: true
-        LSSupportsOpeningDocumentsInPlace: true
+        NSPhotoLibraryAddUsageDescription: ポケモンのカード画像を写真に保存するために使います。
         CFBundleURLTypes:
           - CFBundleURLName: com.ffuime.withdays
             CFBundleURLSchemes:
-              - withdays
               - pokefire
         UIApplicationShortcutItems:
-          - UIApplicationShortcutItemType: com.ffuime.withdays.pokeloot
-            UIApplicationShortcutItemTitle: Pokéloot
-            UIApplicationShortcutItemIconSymbolName: flame
           - UIApplicationShortcutItemType: me.ffui.pokefire.the1900
             UIApplicationShortcutItemTitle: THE 1900
             UIApplicationShortcutItemIconSymbolName: character.book.closed
-    dependencies:
-      - target: WithDaysWidget
-      - target: SubsReport
-      - target: Fulicc
-      - package: SlidesFeature
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ffuime.withdays
-        PRODUCT_NAME: WithDays
-        CODE_SIGN_ENTITLEMENTS: Entitlements/WithDays.entitlements
+        PRODUCT_NAME: Pokeloot
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         GENERATE_INFOPLIST_FILE: NO
         ENABLE_PREVIEWS: YES
-        CODE_SIGN_STYLE: Automatic
-
-  WithDaysWidget:
-    type: app-extension
-    platform: iOS
-    sources:
-      - path: WithDaysWidget
-      # Date math, colors and deep links are shared with the app.
-      - path: WithDays/Support/Formatting.swift
-      - path: WithDays/Support/Theme.swift
-      - path: WithDays/Support/AppGroup.swift
-      - path: WithDays/Support/TodoMeta.swift
-    info:
-      path: WithDaysWidget/Info.plist
-      properties:
-        CFBundleDisplayName: QYOBI
-        CFBundleShortVersionString: $(MARKETING_VERSION)
-        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        CFBundleDevelopmentRegion: ja
-        NSExtension:
-          NSExtensionPointIdentifier: com.apple.widgetkit-extension
-        NSCalendarsFullAccessUsageDescription: ウィジェットに今週の予定を表示するために使います。
-        NSRemindersFullAccessUsageDescription: ウィジェットにToDoを表示し、完了にするために使います。
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.ffuime.withdays.widget
-        PRODUCT_NAME: WithDaysWidget
-        CODE_SIGN_ENTITLEMENTS: Entitlements/WithDaysWidget.entitlements
-        TARGETED_DEVICE_FAMILY: "1"
-        GENERATE_INFOPLIST_FILE: NO
-        SKIP_INSTALL: YES
-        CODE_SIGN_STYLE: Automatic
-
-  # Fulicc: QYOBI's Japanese flick keyboard (azooKey's converter). Its settings live in QYOBI.
-  Fulicc:
-    type: app-extension
-    platform: iOS
-    sources:
-      - path: Fulicc
-        excludes:
-          - Info.plist
-    info:
-      path: Fulicc/Info.plist
-      properties:
-        CFBundleDisplayName: Fulicc
-        CFBundleShortVersionString: $(MARKETING_VERSION)
-        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        CFBundleDevelopmentRegion: ja
-        NSExtension:
-          NSExtensionPointIdentifier: com.apple.keyboard-service
-          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).FuliccViewController
-          NSExtensionAttributes:
-            IsASCIICapable: false
-            PrefersRightToLeft: false
-            PrimaryLanguage: ja-JP
-            RequestsOpenAccess: true
-    dependencies:
-      - package: AzooKeyKanaKanjiConverter
-        product: KanaKanjiConverterModule
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.ffuime.withdays.fulicc
-        PRODUCT_NAME: Fulicc
-        CODE_SIGN_ENTITLEMENTS: Entitlements/Fulicc.entitlements
-        TARGETED_DEVICE_FAMILY: "1"
-        GENERATE_INFOPLIST_FILE: NO
-        SKIP_INSTALL: YES
-        APPLICATION_EXTENSION_API_ONLY: YES
-        CODE_SIGN_STYLE: Automatic
-
-  # Subscribes' Screen Time report: this month's time in a subscription's app.
-  SubsReport:
-    type: app-extension
-    platform: iOS
-    sources:
-      - path: SubsReport
-      - path: WithDays/Support/SubsShared.swift
-      - path: WithDays/Support/Formatting.swift
-      - path: WithDays/Support/Theme.swift
-      - path: WithDays/Support/AppGroup.swift
-      - path: WithDays/Support/TodoMeta.swift
-    info:
-      path: SubsReport/Info.plist
-      properties:
-        CFBundleDisplayName: QYOBI
-        CFBundleShortVersionString: $(MARKETING_VERSION)
-        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        CFBundleDevelopmentRegion: ja
-        NSExtension:
-          NSExtensionPointIdentifier: com.apple.deviceactivityui.report-extension
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.ffuime.withdays.subsreport
-        PRODUCT_NAME: SubsReport
-        CODE_SIGN_ENTITLEMENTS: Entitlements/SubsReport.entitlements
-        TARGETED_DEVICE_FAMILY: "1"
-        GENERATE_INFOPLIST_FILE: NO
-        SKIP_INSTALL: YES
         CODE_SIGN_STYLE: Automatic

@@ -1,32 +1,24 @@
-name: Build IPA
+name: Build Pokeloot
 
 on:
   push:
-    branches: [main, pokeloot-merge]
-    tags: ["v*"]
-    # The daily trending-words commit (trending.yml) needs no new IPA.
-    paths-ignore:
-      - "trending/**"
-  pull_request:
+    branches: [pokeloot]
   workflow_dispatch:
 
 permissions:
   contents: write
 
-env:
-  BUILD_WITHDAYS: "true"
-
 jobs:
   build:
-    # arm64 macOS runners are often stuck queued for capacity; the Intel image has the same Xcode.
     runs-on: macos-15-intel
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
       - name: Select Xcode 26
         run: |
-          XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n1 || true)
-          if [ -n "$XCODE" ]; then sudo xcode-select -s "$XCODE"; fi
+          XCODE=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n1)
+          sudo xcode-select -s "$XCODE"
           xcodebuild -version
 
       - name: Generate project
@@ -34,23 +26,12 @@ jobs:
           brew install xcodegen
           xcodegen generate
 
-      - name: Resolve version
-        id: version
-        run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            VERSION="${GITHUB_REF#refs/tags/v}"
-          else
-            VERSION=$(grep 'MARKETING_VERSION' project.yml | head -n1 | sed -E 's/.*"(.*)".*/\1/')
-          fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
       - name: Build (unsigned)
-        if: env.BUILD_WITHDAYS == 'true'
         run: |
           set -o pipefail
           xcodebuild \
-            -project WithDays.xcodeproj \
-            -scheme WithDays \
+            -project Pokeloot.xcodeproj \
+            -scheme Pokeloot \
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
@@ -58,141 +39,51 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            MARKETING_VERSION="${{ steps.version.outputs.version }}" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
-            build 2>&1 | tee build.log | grep -E "error:|warning: .*(deprecated)|BUILD (SUCCEEDED|FAILED)" || true
-          # The .app folder appears before Swift compiles, so check the build result itself.
-          grep -q "BUILD SUCCEEDED" build.log
-          test -d build/Build/Products/Release-iphoneos/WithDays.app/PlugIns/WithDaysWidget.appex
-          test -d build/Build/Products/Release-iphoneos/WithDays.app/PlugIns/SubsReport.appex
-          test -d build/Build/Products/Release-iphoneos/WithDays.app/PlugIns/Fulicc.appex
-
-      - name: Show compile errors
-        if: failure()
-        run: |
-          # Surface each compiler error as an annotation so it shows on the run summary.
-          touch build.log
-          cat build.log | grep -E "^/.*: error: " | sort -u | head -n 50 | while IFS= read -r line; do
-            file=$(echo "$line" | cut -d: -f1 | sed "s|$GITHUB_WORKSPACE/||")
-            row=$(echo "$line" | cut -d: -f2)
-            msg=$(echo "$line" | sed -E 's/^[^ ]+ error: //')
-            echo "::error file=$file,line=$row::$msg"
-          done
-          cat build.log | grep -E "error:" -A3 | head -n 200 || true
+            build 2>&1 | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)"
 
       - name: Package IPA
-        if: env.BUILD_WITHDAYS == 'true'
         run: |
-          APP=build/Build/Products/Release-iphoneos/WithDays.app
-          # The build is unsigned, so embed the entitlements with an ad-hoc signature
-          # (extensions first, then the app); SideStore reads them when it re-signs.
-          # Screen Time is left out: its entitlement may stop a free Apple ID from installing.
-          rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
-          rm -rf Payload/WithDays.app/PlugIns/SubsReport.appex
-          codesign -f -s - --entitlements Entitlements/WithDaysWidget.entitlements Payload/WithDays.app/PlugIns/WithDaysWidget.appex
-          codesign -f -s - --entitlements Entitlements/Fulicc.entitlements Payload/WithDays.app/PlugIns/Fulicc.appex
-          codesign -f -s - --entitlements Entitlements/WithDays.entitlements Payload/WithDays.app
-          codesign -d --entitlements - Payload/WithDays.app
-          zip -qry WithDays.ipa Payload
-          ls -l WithDays.ipa
-          # What takes the room, biggest first.
-          du -sh Payload/WithDays.app
-          find Payload/WithDays.app -type f -size +200k -exec ls -l {} + | sort -k5 -n -r | awk '{print $5, $9}' | head -n 15
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Pokeloot.app Payload/
+          codesign -f -s - Payload/Pokeloot.app
+          zip -qry Pokeloot.ipa Payload
+          ls -l Pokeloot.ipa
 
-      # Off main: the build's result and the IPA go to their own branches, to read and install without Actions.
       - name: Publish build log
-        if: always() && github.ref != 'refs/heads/main' && github.event_name == 'push'
+        if: always() && github.ref == 'refs/heads/pokeloot'
         run: |
           mkdir -p /tmp/ci-log
           if [ -f build.log ]; then
             grep -E "error:|BUILD (SUCCEEDED|FAILED)" build.log | sort -u > /tmp/ci-log/errors.txt || true
             tail -n 400 build.log > /tmp/ci-log/tail.txt
           fi
+          if [ -d Payload/Pokeloot.app ]; then
+            plutil -p Payload/Pokeloot.app/Info.plist > /tmp/ci-log/info.txt
+            ls Payload/Pokeloot.app > /tmp/ci-log/files.txt
+          fi
           echo "${{ github.sha }} ${{ job.status }}" > /tmp/ci-log/status.txt
           cd /tmp/ci-log
           git init -q
-          git checkout -q -b ci-log
+          git checkout -q -b ci-log-pokeloot
           git add .
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "build log ${{ github.sha }}"
-          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" ci-log
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" ci-log-pokeloot
 
       - name: Publish IPA
-        if: github.ref != 'refs/heads/main' && github.event_name == 'push'
+        if: github.ref == 'refs/heads/pokeloot'
         run: |
           mkdir -p /tmp/ipa
-          cp WithDays.ipa /tmp/ipa/
+          cp Pokeloot.ipa /tmp/ipa/
           echo "${{ github.sha }}" > /tmp/ipa/commit.txt
           cd /tmp/ipa
           git init -q
-          git checkout -q -b ipa
+          git checkout -q -b ipa-pokeloot
           git add .
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "ipa ${{ github.sha }}"
-          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" ipa
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" ipa-pokeloot
 
       - uses: actions/upload-artifact@v4
-        if: env.BUILD_WITHDAYS == 'true'
         with:
-          name: withdays-ipa
-          path: WithDays.ipa
-
-      - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            WithDays.ipa
-          generate_release_notes: true
-
-      - name: Update SideStore source
-        if: env.BUILD_WITHDAYS == 'true' && startsWith(github.ref, 'refs/tags/v')
-        run: |
-          SIZE=$(stat -f%z WithDays.ipa)
-          git fetch origin main
-          git checkout main
-          python3 scripts/update_source.py \
-            --version "${{ steps.version.outputs.version }}" \
-            --build "${{ github.run_number }}" \
-            --size "$SIZE" \
-            --url "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/WithDays.ipa"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add source.json
-          git commit -m "Update SideStore source to ${{ github.ref_name }}" || exit 0
-          git push origin main
-
-      # SlidesFeature's unit tests, on an iOS simulator. After the IPA is uploaded, so a failing test
-      # still leaves the build to install.
-      - name: Test SlidesFeature
-        if: env.BUILD_WITHDAYS == 'true'
-        run: |
-          set -o pipefail
-          UDID=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          devices = json.load(sys.stdin)["devices"]
-          for runtime in sorted(devices, reverse=True):
-              if "iOS-26" in runtime:
-                  for device in devices[runtime]:
-                      if device["name"].startswith("iPhone"):
-                          print(device["udid"])
-                          sys.exit()
-          ')
-          if [ -z "$UDID" ]; then
-            echo "::warning::No iOS 26 simulator on this runner; tests skipped"
-            exit 0
-          fi
-          cd SlidesFeature
-          SCHEME=$(xcodebuild -list -json | python3 -c '
-          import json, sys
-          schemes = json.load(sys.stdin).get("workspace", {}).get("schemes", [])
-          print(next((s for s in schemes if s.endswith("-Package")), "SlidesFeature"))
-          ')
-          echo "Testing $SCHEME on $UDID"
-          xcodebuild test -scheme "$SCHEME" -destination "id=$UDID" -derivedDataPath ../build-tests 2>&1 \
-            | tee ../test.log | grep -E "error:|Test Case .*failed|Executed [0-9]+ test|TEST (SUCCEEDED|FAILED)" || true
-          grep -q "TEST SUCCEEDED" ../test.log
-
-      - name: Show test failures
-        if: env.BUILD_WITHDAYS == 'true' && failure()
-        run: |
-          [ -f test.log ] || exit 0
-          grep -E "error:|failed" test.log | sort -u | head -n 60 | while IFS= read -r line; do echo "::error::$line"; done
+          name: Pokeloot-ipa
+          path: Pokeloot.ipa

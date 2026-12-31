@@ -33,3 +33,14 @@ struct OpenThe1900Intent: AppIntent {
         return .result()
     }
 }
+
+struct PokelootShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: OpenThe1900Intent(),
+            phrases: ["\(.applicationName)でTHE 1900を開く"],
+            shortTitle: "THE 1900",
+            systemImageName: "character.book.closed"
+        )
+    }
+}
